@@ -5,6 +5,16 @@ namespace PCL;
 
 public partial class PageSetupModpack : GlassWorkspacePage
 {
+    private void ViewPackPolicy(object sender, System.Windows.RoutedEventArgs args) => ShowPolicy(false);
+    private void UnlockPack(object sender, System.Windows.RoutedEventArgs args) => ShowPolicy(true);
+
+    private void ShowPolicy(bool unlock)
+    {
+        PackPolicySlot.Content = global::PCLCS.PackPolicyPanel.Restrictions(ModModpackMode.Policy,
+            () => PackPolicySlot.Content = null, unlock ? ModModpackMode.ConfirmUnlock : null);
+        PackPolicySlot.Dispatcher.InvokeAsync(() => PackPolicySlot.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private bool _refreshing;
 
     public PageSetupModpack()
@@ -27,6 +37,7 @@ public partial class PageSetupModpack : GlassWorkspacePage
         _refreshing = true;
         try
         {
+            PackPolicySlot.Content = null;
             LabVersion.Text = ModBase.LauncherDisplayName + " " + ModBase.VersionBaseName;
             SettingService.RefreshSettings(this);
             CheckModpackMode.IsChecked = ModModpackMode.Enabled;
@@ -39,7 +50,12 @@ public partial class PageSetupModpack : GlassWorkspacePage
     {
         if (!IsLoaded || _refreshing) return;
         _refreshing = true;
-        try { ModModpackMode.Toggle(CheckModpackMode); }
+        try {
+            if (ModModpackMode.Enabled && CheckModpackMode.IsChecked != true) {
+                CheckModpackMode.IsChecked = true;
+                ShowPolicy(true);
+            } else ModModpackMode.Toggle(CheckModpackMode);
+        }
         finally { _refreshing = false; }
     }
 }

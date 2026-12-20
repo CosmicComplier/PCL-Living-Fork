@@ -51,10 +51,16 @@ namespace PCL
         private static global::PCLCS.ModpackModeHost<global::System.Windows.FrameworkElement, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McInstance> CreateHost()
         {
             global::PCLCS.ModpackModeHost<global::System.Windows.FrameworkElement, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McInstance> @init = new global::PCLCS.ModpackModeHost<global::System.Windows.FrameworkElement, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McInstance>();
-            return (@init.Routes = new global::PCLCS.ModpackModeRoutes()
+            return (@init.Session = PCLCS.PackGuard.Session, @init.Routes = new global::PCLCS.ModpackModeRoutes()
             {
                 SetupLaunch = (global::System.Int32)global::PCL.FormMain.PageSubType.SetupLaunch,
                 SetupSystem = (global::System.Int32)global::PCL.FormMain.PageSubType.SetupSystem,
+                Java = (int)FormMain.PageSubType.SetupJava,
+                Personal = (int)FormMain.PageSubType.SetupPersonal,
+                LauncherUpdate = (int)FormMain.PageSubType.SetupUpdate,
+                SetupUi = (int)FormMain.PageSubType.SetupUI,
+                Clone = (int)FormMain.PageSubType.InstanceClone,
+                Update = (int)FormMain.PageSubType.InstancePackUpdate,
                 Download = (global::System.Int32)global::PCL.FormMain.PageType.Download,
                 Other = (global::System.Int32)global::PCL.FormMain.PageType.Other,
                 Favorites = (global::System.Int32)global::PCL.FormMain.PageType.Favorites,
@@ -101,6 +107,10 @@ namespace PCL
                 return global::PCL.ModModpackMode.Service.CanEnable;
             }
         }
+        static ModModpackMode() => global::PCLCS.PackGuard.ReadPolicy = () => Service.Policy;
+        internal static global::PCLCS.ModpackPolicy Policy => Service.Policy;
+        internal static void ConfirmUnlock(bool remember) => Service.ConfirmUnlock(remember);
+        internal static bool Locked(global::PCLCS.PackFeature feature) => Policy?.Locked(feature) == true;
         internal static bool Enabled
         {
             get

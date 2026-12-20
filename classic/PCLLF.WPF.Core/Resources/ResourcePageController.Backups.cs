@@ -199,7 +199,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         bool isBackup = ids.Count > 0;
         View.BtnBackupAll.IsEnabled = !Busy && !Host.BackupBusy() && Owner is not null && Entries.Count > 0;
         View.BtnBackupRestore.Visibility = isBackup ? Visibility.Visible : Visibility.Collapsed;
-        View.BtnBackupRestore.IsEnabled = !Busy && !Host.BackupBusy() && ids.Count == 1;
+        View.BtnBackupRestore.IsEnabled = !ReadOnlyResource && !Busy && !Host.BackupBusy() && ids.Count == 1;
         View.BtnExport.Visibility = isBackup ? Visibility.Collapsed : Visibility.Visible;
         if (isBackup) {
             View.BtnUpdate.Visibility = Visibility.Collapsed;
@@ -216,6 +216,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     }
 
     public void RestoreWorldBackup() {
+        if (ReadOnlyResource) { Host.Hint(PackGuard.Reason(PackFeature.Maps), false); return; }
         List<string> ids = SelectedBackupIds();
         if (ids.Count == 1) Host.StartBackup(Owner!, null, ids.Single());
     }

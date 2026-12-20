@@ -179,6 +179,8 @@ internal static class FavoriteModBatch {
 
     /// <summary>Start downloading a confirmed preview. Rechecks that the instance still matches what was shown.</summary>
     internal static void Start(FavoriteBatchPreview preview, Action? installed = null) {
+        if (PCLCS.ModpackPolicy.Resource(preview.Type) is { } feature && ModModpackMode.Locked(feature))
+            throw new InvalidOperationException(PCLCS.PackGuard.Reason(feature));
         if (!preview.CanStart) throw new InvalidOperationException("没有可下载的项目。");
         Instance target = preview.Target;
         string kind = KindName(preview.Type);

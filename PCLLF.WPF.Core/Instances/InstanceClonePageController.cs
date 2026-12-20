@@ -77,7 +77,7 @@ public sealed class InstanceClonePageController<TInstance, TOptions> where TInst
         } catch (IOException error) { errorText = error.Message; }
         view.Validation.Text = errorText ?? "";
         view.Validation.Visibility = errorText is null ? Visibility.Collapsed : Visibility.Visible;
-        view.CloneButton.IsEnabled = errorText is null && !host.IsBusy();
+        view.CloneButton.IsEnabled = !PackGuard.Locked(PackFeature.Clone) && errorText is null && !host.IsBusy();
     }
     public void CloneVersion() {
         ValidateName();

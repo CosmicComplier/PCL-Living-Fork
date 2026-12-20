@@ -25,6 +25,8 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
     private static bool Same(string? left, string? right) => (left ?? "") == (right ?? "");
     public bool IsUpdating => host.ReadActive() != 0;
     public void Start(TInstance? instance, bool online, string? requestedVersion = null) {
+        var source = online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate;
+        if (PackGuard.Locked(source)) { host.HintRed(PackGuard.Reason(source)); return; }
         if (instance is not null) {
             var capability = MmcInstanceCapabilities.LegacyOperation(host.VersionFolder(instance), "旧整合包更新");
             if (!capability.Allowed) { host.HintRed(capability.RefusalReason!); return; }

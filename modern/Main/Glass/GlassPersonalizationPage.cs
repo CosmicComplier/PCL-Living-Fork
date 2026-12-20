@@ -52,6 +52,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             Toggle("UiPreviewForceCpu"));
 
         var wallpaper = GlassSettingRows.Group(_sections, "背景图片");
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(wallpaper, "UiGlassWallpaperPath"));
         var wallpaperRow = new GlassWallpaperSettingRow(chooseWallpaper, clearWallpaper, readWallpaper) { Margin = new Thickness(0, 12, 0, 12) };
         wallpaper.Children.Add(wallpaperRow);
         var wallpaperOptions = new[] {
@@ -72,6 +73,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         });
 
         var music = GlassSettingRows.Group(_sections, "背景音乐", out var musicTitle);
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(music, "UiMusicStart"));
         var policy = new ComboBox { Style = _resources.Style("GlassPresentationComboBox"),
             ItemsSource = new[] { "保持播放状态", "游戏启动后播放，退出后暂停", "游戏启动后暂停，退出后播放" } };
         policy.SelectionChanged += (_, _) => {
@@ -137,6 +139,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         _sections.Children.Add(section);
         var rows = GlassSettingRows.Group(section, "音频可视化配色");
         GlassSidebarColorEditor? editor = null;
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(rows, GlassVisualizerPalette.SettingKey));
         _keys.Add(GlassVisualizerPalette.SettingKey);
         _readers.Add(() => {
             bool visible = Settings.Get<bool>("UiMusicVisualizerEnabled") && !PerformanceOn;
@@ -164,6 +167,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         strength.LargeChange = 10;
         var intensity = GlassSettingRows.Row(rows, "染色强度", "从主题原色逐渐过渡到所选颜色。", Valued(strength, value => $"{value:0}%"), wide: true);
         AutomationProperties.SetName(strength, "导航栏染色强度");
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(rows, GlassSidebarPalette.SettingKey));
         _keys.Add(GlassSidebarPalette.SettingKey);
         _readers.Add(() =>
         {
@@ -186,6 +190,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     private void BuildHomepageSettings()
     {
         var homepage = GlassSettingRows.Group(_sections, "主页");
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(homepage, "UiCustomType"));
         var homeModes = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var (id, name) in new[] { (0, "空白"), (3, "预设"), (1, "本地文件"), (2, "联网更新") }) {
             var radio = new RadioButton { Content = name, Style = _resources.Style("GlassPresentationRadioButton"), Margin = new Thickness(4, 0, 0, 0) };
@@ -362,6 +367,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         control.Unchecked += (_, _) => Write(key, false);
         _keys.Add(key);
         _readers.Add(() => control.IsChecked = Settings.Get<bool>(key));
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(control, key));
         return control;
     }
 
@@ -381,6 +387,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             int index = Array.FindIndex(options, option => option.Id == value);
             control.SelectedIndex = index < 0 ? 0 : index;
         });
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(control, key));
         return control;
     }
 
@@ -396,6 +403,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         hint.SetText(format(control.Value));
         _keys.Add(key);
         _readers.Add(() => { if (!control.IsMouseCaptureWithin) control.Value = Settings.Get<int>(key); });
+        _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(control, key));
         return control;
     }
 

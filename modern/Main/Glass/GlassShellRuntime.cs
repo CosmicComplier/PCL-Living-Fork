@@ -339,7 +339,9 @@ internal sealed class GlassShellRuntime : IDisposable {
         RequestRecentWorldRefresh();
     }
 
-    private static bool CanOfferInstall() => !ModModpackMode.Enabled &&
+    private static bool CanOfferInstall() =>
+        (!ModModpackMode.Enabled || ModModpackMode.Policy?.Locked(PCLCS.PackFeature.Create) == false) &&
+        !ModModpackMode.BlocksPage(FormMain.PageType.Download) &&
         (!Settings.Get<bool>("UiHiddenPageDownload") || LauncherAppearanceSettings.HiddenForceShow);
 
     internal void StartFromHome() => OnStartRequested(this, EventArgs.Empty);

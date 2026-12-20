@@ -155,7 +155,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         View.BtnHintDownload.Text = needsLoader ? "先安装 Mod 加载器" : View.BtnDownload.Text;
         View.BtnDownload.ToolTip = schematic ? (needsLoader ? "当前版本尚未安装 Mod 加载器，点击前往此版本的修改页面。" : "前往 Mod 下载页面搜索 Litematica（投影），使用当前游戏版本及加载器筛选。") : null;
         View.BtnHintDownload.ToolTip = View.BtnDownload.ToolTip;
-        View.BtnDownload.Visibility = needsLoader || ((Host.UpdatesSupported(Kind) || schematic) && !Host.ModpackEnabled()) ? Visibility.Visible : Visibility.Collapsed;
+        View.BtnDownload.Visibility = needsLoader || ((Host.UpdatesSupported(Kind) || schematic) && !HideDownload) ? Visibility.Visible : Visibility.Collapsed;
         View.PanManageButtons.ColumnDefinitions[2].SharedSizeGroup = View.BtnDownload.Visibility == Visibility.Visible ? "Button" : null;
         View.BtnUpdate.Visibility = Host.UpdatesSupported(Kind) ? Visibility.Visible : Visibility.Collapsed;
         View.BtnHintDownload.Visibility = View.BtnDownload.Visibility;
@@ -289,7 +289,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             SelectionChanged = SelectionChanged, Click = row => row.Checked = !row.Checked,
             Details = ShowDetails, Open = OpenEntry, Rename = RenameEntry,
             Delete = entry => DeleteResources(new[] { entry }), Update = entry => UpdateResources(new[] { entry }),
-            Play = entry => { if (CanChange()) Host.QuickPlay(Owner!, entry.Name!); },
+            Play = entry => { if (CanChange(true)) Host.QuickPlay(Owner!, entry.Name!); },
             CanPlay = () => Kind == 0 && Host.QuickPlaySupported(Owner!),
             EnterFolder = entry => { if (Busy || Kind != 4 || !entry.IsDirectory) return; CurrentFolder = entry.FullPath; SelectedPaths.Clear(); Filter = 0; Refresh(); }
         };
@@ -334,10 +334,10 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     }
     private void SelectResource(TEntry? entry) { Selected = entry; UpdateButtons(); }
     private void UpdateButtons() {
-        View.BtnImportFile.IsEnabled = !Busy; View.BtnUp.IsEnabled = !Busy; View.BtnDownload.IsEnabled = !Busy;
+        View.BtnImportFile.IsEnabled = !Busy && !ReadOnlyResource; View.BtnUp.IsEnabled = !Busy; View.BtnDownload.IsEnabled = !Busy;
         View.BtnSelectAll.IsEnabled = !Busy && (Kind == 1 ? View.PanScreenshots.Children.Count : VisibleResourceRows().Count()) > 0;
-        View.BtnExport.IsEnabled = !Busy && SelectedPaths.Count > 0; View.BtnDelete.IsEnabled = View.BtnExport.IsEnabled;
-        View.BtnDeselect.IsEnabled = !Busy; View.BtnUpdate.IsEnabled = !Busy && Selection().Any(HasUpdate);
+        View.BtnExport.IsEnabled = !Busy && SelectedPaths.Count > 0; View.BtnDelete.IsEnabled = View.BtnExport.IsEnabled && !ReadOnlyResource;
+        View.BtnDeselect.IsEnabled = !Busy; View.BtnUpdate.IsEnabled = !Busy && !ReadOnlyResource && Selection().Any(HasUpdate);
         View.BtnCancel.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
         View.PanOperations.Visibility = View.BtnUp.Visibility == Visibility.Visible || View.LabOperation.Visibility == Visibility.Visible || Busy ? Visibility.Visible : Visibility.Collapsed;
         View.PanEmpty.Visibility = Visibility.Collapsed;
@@ -376,7 +376,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     public void DownloadNew() {
         if (Busy || Owner is null) return;
         if (NeedsSchematicLoader) { Host.Navigate(0, Owner, ""); return; }
-        if (Host.ModpackEnabled() || (!Host.UpdatesSupported(Kind) && Kind != 4)) return;
+        if (HideDownload || (!Host.UpdatesSupported(Kind) && Kind != 4)) return;
         Host.Navigate(Kind == 4 ? 1 : Kind == 2 ? 2 : 3, Owner, Kind == 4 ? "Litematica" : View.GetSearch());
     }
     public void UpdateSelected() => UpdateResources(Selection());
@@ -388,13 +388,19 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         string root = CurrentRoot!, version = Host.GameVersion(Owner!);
         RunOperation("更新资源", token => Host.InstallOnline(root, infos, Kind, version, token));
     }
+    private bool ReadOnlyResource => ModpackPolicy.Resource(Kind) is { } feature && PackGuard.Locked(feature);
+    private bool HideDownload => ReadOnlyResource || (PackGuard.ReadPolicy()?.Locked(PackFeature.Download) ?? Host.ModpackEnabled());
     private bool CanChange(bool exporting = false) {
+        if (!exporting && ReadOnlyResource) {
+            Host.Hint(PackGuard.Reason(ModpackPolicy.Resource(Kind)!.Value), false);
+            return false;
+        }
         if (Busy || Owner is null || CurrentRoot is null) return false;
         if (Host.IsLocked(Owner)) { Host.Hint("该版本正在被修改，请稍后再管理资源！", false); return false; }
         if (Host.HasRunningGame() && Kind == 0) { Host.Hint("请先关闭游戏，再修改或导出存档，避免存档数据不完整。", false); return false; }
         return true;
     }
-    private bool ConfirmImport() => !Host.ModpackEnabled() || Host.Message("更改整合包的本地资源可能影响整合包运行。是否继续导入？", "整合包资源管理", "继续", "取消", true) == 1;
+    private bool ConfirmImport() => PackGuard.ReadPolicy() is not null || !Host.ModpackEnabled() || Host.Message("更改整合包的本地资源可能影响整合包运行。是否继续导入？", "整合包资源管理", "继续", "取消", true) == 1;
     private void RunOperation(string name, Action<CancellationToken> work) {
         CancelWorldRefresh();
         CancelOnline(); Busy = true; Operation = new CancellationTokenSource(); CancellationToken token = Operation.Token; TInstance? target = Owner;

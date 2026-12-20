@@ -12,7 +12,8 @@ namespace PCLCS;
 
 public sealed class ModpackModeRoutes {
     public int SetupLaunch, SetupSystem, Download, Other, Link, SetupPage, InstanceBackups, InstanceSaves, InstanceExport, InstanceOverall;
-    public int Favorites = 10;
+    public int Java = -1, Personal = -1, LauncherUpdate = -1;
+    public int Favorites = 10, SetupUi = 2, Clone = 14, Update = 15;
 }
 public sealed class ModpackModeHeaderView {
     public Panel Panel = null!;
@@ -39,6 +40,7 @@ public sealed class ModpackModeInstanceView {
 public sealed class ModpackModeHost<TPage, TFolder, TInstance>
     where TPage : class where TInstance : class {
     public ModpackModeRoutes Routes = null!;
+    public PackSession Session = new();
     public Func<string, bool> Setting = null!;
     public Action<string, bool> SetSetting = null!;
     public Func<bool> ForceShow = null!, CurrentPageIsSetup = null!;

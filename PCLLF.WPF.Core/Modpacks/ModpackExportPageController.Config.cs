@@ -57,6 +57,30 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
     }
     public void ResetConfigOverrides() { RulesOverrides = null; state.SetPackPath(null); state.SetExtra(null); view.ScrollHome(); }
     public void OptionsMouseDown() { if (RulesOverrides is null) return; ResetConfigOverrides(); }
+    // These controls remain editable when a file list is supplied by an imported configuration.
+    private IEnumerable<TCheck> LauncherOptions(bool includeHidden) {
+        yield return view.Launcher;
+        if (!includeHidden && !view.Checked(view.Launcher)) yield break;
+        yield return view.Custom;
+        yield return view.ModpackMode;
+    }
+    private void SetPolicy(ModpackPolicy policy) {
+        view.PolicySlot.Content = null;
+        UpdatePolicy(policy);
+    }
+    private void UpdatePolicy(ModpackPolicy policy) {
+        Policy = policy;
+        int count = ModpackPolicy.Rules.Count(r => policy[r.Feature] != PackAccess.Allow);
+        bool recommended = !policy.UpdateProtected && ModpackPolicy.Rules.All(r => policy[r.Feature] == r.Default);
+        view.PolicySummary($"{(recommended ? "推荐" : "自定义")}规则 · {count} 项限制或提醒。启用后仅影响随包启动器，玩家可在设置中解除。");
+    }
+    public ModpackPolicy Policy { get; private set; } = new();
+    public void EditPolicy() {
+        if (!view.Checked(view.Launcher) || !view.Checked(view.ModpackMode)) return;
+        if (view.PolicySlot.Content is not null) { view.PolicySlot.Content = null; return; }
+        view.PolicySlot.Content = PackPolicyPanel.Editor(Policy, UpdatePolicy, () => view.PolicySlot.Content = null);
+        view.PolicySlot.Dispatcher.InvokeAsync(() => view.PolicySlot.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
     public void ExportConfig() {
         try {
             string? path = host.SaveFile("选择文件位置", "export_config.txt", host.ReadConfigPath(), new() { ("txt", "整合包导出配置") });
@@ -67,7 +91,7 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
                 "IncludeJava:" + view.Checked(view.Java), "", "# 是否打包当前 PCL Living Fork，以便没有启动器的玩家安装整合包。",
                 "IncludeLauncher:" + view.Checked(view.Launcher), "", "# 是否打包 PCL 个性化内容，例如功能隐藏设置、主页、背景音乐和图片等。",
                 "IncludeLauncherCustom:" + view.Checked(view.Custom), "", "# 是否默认开启 PCL Living Fork 整合包模式，仅在 IncludeLauncher 为 True 时生效。",
-                "LivingModpackMode:" + view.Checked(view.ModpackMode), "", "# 导入后是否开启该版本的版本隔离，不修改全局默认设置。",
+                "LivingModpackMode:" + view.Checked(view.ModpackMode), "ModpackPolicy:" + Policy.Serialize(), "", "# 导入后是否开启该版本的版本隔离，不修改全局默认设置。",
                 "VersionIsolation:" + view.Checked(view.Isolation), "", "# 是否将 Mod、资源包、光影包的文件直接放入整合包中，这样在导入时就无需联网下载它们。",
                 "# 建议仅在无法稳定连接 CurseForge 或 Modrinth 时才考虑启用。", "# 二次分发可能违反使用协议，请尽量不要公开发布包含资源文件的整合包！",
                 "DontCheckHostedAssets:" + view.Checked(view.IncludeAssets), "", "# 若资源未在 Modrinth 上托管，则将其原始文件直接放入整合包中。",
@@ -95,6 +119,7 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
             string? Get(string name, string? fallback) => ini.TryGetValue(name, out string? result) ? result : fallback;
             bool Bool(string name, bool fallback) => Conversions.ToBoolean(Get(name, fallback.ToString()));
             view.Name.Text = Get("Name", ""); view.Version.Text = Get("Version", "");
+            SetPolicy(Get("ModpackPolicy", null) is { } json ? ModpackPolicy.Parse(json) : new());
             view.SetChecked(view.Java, Bool("IncludeJava", true)); view.SetChecked(view.Launcher, Bool("IncludeLauncher", true)); view.SetChecked(view.Custom, Bool("IncludeLauncherCustom", true));
             view.SetChecked(view.ModpackMode, Bool("LivingModpackMode", true)); view.SetChecked(view.Isolation, Bool("VersionIsolation", true));
             view.SetChecked(view.IncludeAssets, Bool("DontCheckHostedAssets", false));
@@ -135,7 +160,7 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
         var request = new ModpackExportRequest<TInstance> { Name = name, Version = version, LoaderName = loaderName, PackPath = path, CacheFolder = cacheFolder, OverridesFolder = cacheFolder + @"modpack\overrides\", Instance = instance,
             IncludeJava = includeJava,
             GameRoot = gameRoot, CheckHostedAssets = checkHosted, ModrinthUploadMode = uploadMode, IncludeLauncher = launcher,
-            IncludeCustom = custom, IncludeModpackMode = modpackMode, VersionIsolation = isolation,
+            PolicyJson = modpackMode ? Policy.Serialize() : null, IncludeCustom = custom, IncludeModpackMode = modpackMode, VersionIsolation = isolation,
             Rules = ModpackExportPipeline<TInstance, TLocal, TProject, TVersion>.StandardizeLines(Rules(), true).ToList(), ExtraFiles = ModpackExportPipeline<TInstance, TLocal, TProject, TVersion>.StandardizeLines(ExtraFiles(), false).ToList() };
         host.Info($"准备导出整合包，共有 {request.Rules.Count} 条规则，{request.ExtraFiles.Count} 条追加内容行");
         TCombo loader = host.CreateCombo(request); host.StartCombo(loader); host.AddTaskbar(loader); host.RefreshDownload(); host.RibbleDownload(); host.ShowTasks();

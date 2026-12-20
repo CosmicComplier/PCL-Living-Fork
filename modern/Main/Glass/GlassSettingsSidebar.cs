@@ -27,7 +27,7 @@ internal static class GlassSettingsSidebar {
             choices.Add(Item("备份与还原", SetupBackup, ModBase.Logo.IconButtonSave, reset: true));
         }
         choices.Add(Header("启动器"));
-        if (!pack) choices.Add(Item("个性化", SetupUI, GlassSidebarIcons.Personalization, reset: true));
+        if (!pack || ModModpackMode.Policy?.Locked(PCLCS.PackFeature.Personalization) == false) choices.Add(Item("个性化", SetupUI, GlassSidebarIcons.Personalization, reset: true));
         choices.Add(Item(pack ? "启动器" : "通用", SetupSystem, GlassSidebarIcons.System, reset: !pack));
         if (!pack) choices.Add(Item("实验功能", SetupExperiments, LauncherExperiments.Icon, reset: true));
         choices.Add(Item("更新", SetupUpdate, ModBase.Logo.IconButtonRefresh));

@@ -76,7 +76,9 @@ public sealed class InstanceSettingsController<TInstance,TState,TCard,TItem,TBut
         }
         try {
             host.ResetSettings(); host.Reset("VersionServerLogin",host.Instance()); host.Reset("VersionArgumentIndieV2",host.Instance()); host.Reset("VersionAdvanceAssets",host.Instance());
-            if (host.SetForcedJava is not null) host.SetForcedJava(host.Instance(),null); else Configs.JavaForced.Reset(host.Instance().Config);
+            if (!PackGuard.Locked(PackFeature.Java)) {
+                if (host.SetForcedJava is not null) host.SetForcedJava(host.Instance(),null); else Configs.JavaForced.Reset(host.Instance().Config);
+            }
             host.JavaRefresh().Start();
             host.Info("已初始化版本独立设置"); host.HintGreen("已初始化版本独立设置！",false);
         } catch (Exception ex) { host.ErrorAlert(ex,"初始化版本独立设置失败"); }
@@ -148,7 +150,7 @@ public sealed class InstanceSettingsController<TInstance,TState,TCard,TItem,TBut
         TInstance owner = host.Instance();
         var ownerStamp = owner.Config.ContextStamp;
         if (host.JavaRefresh().Running) { view.JavaSearch.IsEnabled=false; view.JavaSelect.IsEnabled=false; view.JavaLabel.Text="搜索中 …"; return; }
-        view.JavaSearch.IsEnabled=true; view.JavaSelect.IsEnabled=true;
+        view.JavaSearch.IsEnabled=true; view.JavaSelect.IsEnabled=!PackGuard.Locked(PackFeature.Java);
         Java? selected=Configs.JavaForced.Get(owner.Config);
         view.JavaLabel.ToolTip = selected?.JavaExePath;
         view.JavaLabel.Text=!Configs.JavaList.Get()!.Any() ? "未找到 Java，点击以导入已有的 Java" : selected is null ? "点击选择 Java …" : selected.ToString();
@@ -168,6 +170,7 @@ public sealed class InstanceSettingsController<TInstance,TState,TCard,TItem,TBut
                         view.JavaSelect.IsDropDownOpen=false;
                         return;
                     }
+                    if (PackGuard.Locked(PackFeature.Java)) return;
                     if (host.SetForcedJava is not null) host.SetForcedJava(owner,entry); else Configs.JavaForced.Set(entry,owner.Config);
                     if (host.ManagedJavaPreview?.Invoke(owner,host.JavaWorker()) is not null) host.ReloadCurrentJava();
                     UpdateJavaList(); view.JavaSelect.IsDropDownOpen=false;

@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: MPL-2.0
+extern alias classicWpf;
+extern alias classic;
+using PCLCS;
+using System.Windows;
+using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
+using ComboBox = System.Windows.Controls.ComboBox;
+using Modern = PCLCS.ModpackModeController<object, string, object>;
+using Classic = classicWpf::PCLCS.ModpackModeController<object, string, object>;
+
+namespace PCLLF.Native.Facade.Tests;
+
+internal static class ModpackPolicyChecks {
+    // Attach the real panels to a page-sized test surface. No dialogs or native input.
+    private static void CheckPanels(bool classic) {
+        string shell = classic ? "classic" : "modern";
+        var surface = new System.Windows.Controls.Border { Padding = new Thickness(18) };
+        if (classic) classic::PCL.ModModpackMode.StylePackPanel(surface);
+        else {
+            surface.Resources.MergedDictionaries.Add(PCL.GlassPageResources.GetSharedResources());
+            new PCL.GlassPageResources(surface).ApplyPalette();
+        }
+        surface.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "GlassPresentationPopup");
+        var source = new ModpackPolicy();
+        var current = source;
+        int windowCount = System.Windows.Application.Current.Windows.Count;
+        void ShowEditor() => surface.Child = PackPolicyPanel.Editor(current, value => current = value, () => surface.Child = null);
+        ShowEditor();
+        Layout("editor", 708);
+        var fields = Descendants<ComboBox>(surface).ToDictionary(System.Windows.Automation.AutomationProperties.GetName);
+        Native.Check(fields.Count == ModpackPolicy.Rules.Count + 1, "Missing inline options");
+        var picker = fields["规则分类"];
+        var protect = Descendants<CheckBox>(surface).Single();
+        Native.Check(!protect.IsEnabled && protect.IsChecked == false, "Preview-only mode may not authorize changes");
+        foreach (string name in ModpackPolicy.Rules.Select(r => r.Group).Distinct()) {
+            Click(surface, name);
+            Native.Check(Equals(picker.SelectedItem, name), "Group not selected: " + name);
+        }
+        Click(surface, "整包更新");
+        Layout("updates", 485);
+        Native.Check(picker.Visibility == Visibility.Visible && Equals(picker.SelectedItem, "整包更新"), "Narrow picker lost selection");
+        var online = fields["在线更新"];
+        Native.Check(online.Style is not null, "Combo box not styled");
+        online.SelectedItem = "允许";
+        Native.Check(protect.IsEnabled, "Update override is not configurable");
+        protect.IsChecked = true;
+        Native.Check(current.UpdateProtected && !source.UpdateProtected, "Live changes mutated the initial policy");
+        Click(surface, "完成");
+        Native.Check(surface.Child is null && current[PackFeature.OnlineUpdate] == PackAccess.Allow, "Editor did not close");
+        ShowEditor();
+        Click(surface, "恢复推荐");
+        Native.Check(!current.UpdateProtected && !Descendants<CheckBox>(surface).Single().IsEnabled, "Reset left a stale override");
+        Click(surface, "取消");
+        Native.Check(surface.Child is null && current.UpdateProtected, "Cancel lost the initial options");
+        foreach (bool? expected in new bool?[] { null, false, true }) {
+            bool? result = null;
+            surface.Child = PackPolicyPanel.Restrictions(source, () => surface.Child = null, value => result = value);
+            Layout("unlock", 608);
+            var remember = Descendants<CheckBox>(surface).Single();
+            Native.Check(remember.IsChecked == false, "Remember must be opt-in");
+            remember.IsChecked = expected == true;
+            Click(surface, expected is null ? "取消" : "我已了解风险，解除限制");
+            Native.Check(expected == result && surface.Child is null, "Unlock choice changed");
+        }
+        Native.Check(windowCount == System.Windows.Application.Current.Windows.Count, "Inline panel opened another window");
+
+        void Layout(string name, int width) {
+            surface.Width = width;
+            surface.Height = double.NaN;
+            for (int i = 0; i < 2; i++) {
+                surface.Measure(new System.Windows.Size(width, double.PositiveInfinity));
+                surface.Arrange(new Rect(0, 0, width, surface.DesiredSize.Height));
+                surface.UpdateLayout();
+            }
+            if (Environment.GetEnvironmentVariable("PCLLF_MODPACK_PREVIEW") is { Length: > 0 } dir)
+                VisualAssetChecks.Render(surface, Path.Combine(dir, shell + "-" + name + ".png"), width, (int)Math.Ceiling(surface.ActualHeight));
+        }
+
+        static void Click(FrameworkElement dialog, string caption) =>
+            Descendants<Button>(dialog).Single(x => Equals(x.Content, caption) || System.Windows.Automation.AutomationProperties.GetName(x) == caption).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static IEnumerable<T> Descendants<T>(DependencyObject root) {
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>()) {
+                if (child is T match) yield return match;
+                foreach (var descendant in Descendants<T>(child)) yield return descendant;
+            }
+        }
+    }
+
+    internal static void Run(FixtureEnvironment fixture) {
+        var provider = PackGuard.ReadPolicy;
+        try {
+            CheckPanels(false);
+            CheckPanels(true);
+        } finally { PackGuard.ReadPolicy = provider; }
+        var policy = new ModpackPolicy();
+        Native.Check(ModpackPolicy.Rules.Select(r => r.Group).Distinct().Count() == 9, "Missing policy group");
+        Native.Check(ModpackPolicy.Rules.Select(r => r.Feature).Order().SequenceEqual(Enum.GetValues<PackFeature>()), "Policy catalog mismatch");
+        foreach (var rule in ModpackPolicy.Rules) {
+            foreach (var value in rule.Choices) {
+                policy[rule.Feature] = value;
+                Native.Check(ModpackPolicy.Parse(policy.Serialize())[rule.Feature] == value, "Lost option " + rule.Title);
+            }
+            policy[rule.Feature] = rule.Default;
+        }
+        foreach (var invalid in new[] { "{}", policy.Serialize().Replace("\"version\":1", "\"version\":2"),
+                 policy.Serialize().Replace("\"Mods\":\"Warn\"", "\"Mods\":\"Hidden\"") }) {
+            try { ModpackPolicy.Parse(invalid); throw new InvalidOperationException("Accepted invalid policy"); }
+            catch (FormatException) { }
+        }
+        policy[PackFeature.Mods] = PackAccess.ReadOnly;
+        policy[PackFeature.OnlineUpdate] = PackAccess.Allow;
+        policy[PackFeature.LocalUpdate] = PackAccess.Preview;
+        string? Reason(bool online, params string[] changes) => policy.UpdateRefusal(online, false, false, changes);
+        Native.Check(Reason(true, "config/example.txt") is null, "Unrelated update blocked");
+        Native.Check(Reason(true, @"Mods\a.jar") is not null && Reason(true, ".minecraft/mods/b.jar") is not null, "Mod protection skipped");
+        Native.Check(policy.UpdateRefusal(true, true, false, []) is not null &&
+                     policy.UpdateRefusal(true, false, true, []) is not null, "Runtime changes not checked");
+        policy.UpdateProtected = true;
+        Native.Check(Reason(true, "mods/a.jar") is null && Reason(false, "mods/a.jar") is not null &&
+                     policy.Locked(PackFeature.Mods), "Update permission escaped its scope");
+        policy[PackFeature.LocalUpdate] = PackAccess.Disabled;
+        Native.Check(Reason(false, "config/example.txt") is not null, "Disabled method allowed");
+        policy[PackFeature.Download] = PackAccess.Allow;
+        policy[PackFeature.Memory] = PackAccess.ReadOnly;
+        string root = Path.Combine(fixture.Root, "pack-policy");
+        string path = ModpackPolicy.PathIn(root);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, policy.Serialize());
+        bool marker = true, enabled = true;
+        var host = new ModpackModeHost<object, string, object> {
+            Routes = new ModpackModeRoutes { Download = 2, Other = 3, Link = 4, Favorites = 5, InstanceExport = 8, InstanceOverall = 9 },
+            Setting = key => key == Modern.ExportMarkerKey ? marker : enabled,
+            SetSetting = (_, value) => enabled = value, BaseFolder = () => root,
+            MainWindow = () => null, Message = _ => 1,
+            RunInUi = _ => { }, Instance = () => new ModpackModeInstanceView()
+        };
+        var controller = new Modern(host);
+        var classic = new Classic(new() {
+            Session = host.Session, Setting = host.Setting, BaseFolder = host.BaseFolder, MainWindow = host.MainWindow,
+            Routes = new() { Download = 2, Other = 3, Link = 4, Favorites = 5 }
+        });
+        Native.Check(!controller.BlocksPage(2) && controller.BlocksPage(3) && !classic.BlocksPage(2) &&
+            classic.BlocksPage(3), "Navigation differs between shells");
+        Native.Check(!controller.ConfirmModAction("安装", _ => true) && !controller.CanChangeMinecraft("1", "2"),
+            "Read-only mutation was accepted");
+        Native.Check(controller.NormalizeInstancePage(8) == 9, "Disabled export route left open");
+        bool check = false;
+        void Toggle(bool desired) => controller.Toggle(() => desired, value => check = value, true);
+        Toggle(false);
+        Native.Check(check && enabled && controller.Enabled, "Cancel changed mode");
+        var previous = PackGuard.ReadPolicy;
+        try {
+            PackGuard.ReadPolicy = () => controller.Policy;
+            var editor = new System.Windows.Controls.TextBox();
+            PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
+            Native.Check(!editor.IsEnabled && PackGuard.ProtectsSetting("LaunchRamType") && !PackGuard.ProtectsSetting("LoginType"), "Settings mapping");
+            controller.ConfirmUnlock(false);
+            check = controller.Enabled;
+            PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
+            Native.Check(!check && enabled && !controller.Enabled && !classic.Enabled && new Modern(new() { Setting = host.Setting }).Enabled && editor.IsEnabled,
+                "Temporary unlock was persisted");
+            Toggle(true);
+            Native.Check(check && controller.Enabled && classic.Enabled, "Cannot restore temporary unlock");
+            controller.ConfirmUnlock(true);
+            check = controller.Enabled;
+            Native.Check(!enabled && !new Modern(host).Enabled && !classic.Enabled, "Persistent unlock lost");
+            Toggle(true);
+            Native.Check(enabled && controller.Enabled && classic.Enabled, "Cannot restore remembered unlock");
+            marker = false;
+            Native.Check(controller.Policy is null && !controller.BlocksPage(3), "Ordinary launcher affected");
+            marker = true;
+            host.BaseFolder = () => Path.Combine(root, "legacy");
+            Native.Check(controller.Policy is null && controller.BlocksPage(2) && controller.CanChangeMinecraft("1", "1"),
+                "Legacy fallback changed");
+        } finally { PackGuard.ReadPolicy = previous; }
+    }
+}

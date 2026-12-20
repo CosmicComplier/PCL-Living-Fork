@@ -82,6 +82,7 @@ public class PackUpdateChangeData<TFile> where TFile : PackUpdateFileData {
 public class PackUpdatePlanData<TPackage, TChange> where TPackage : class where TChange : class {
     public string? Root;
     internal string? ConfigurationStage;
+    public bool PolicyPreviewOnly { get; internal set; }
     public TPackage? Package;
     public List<TChange> Changes = new();
     // Unchanged author files remain outside the normal delta, but can be enabled/disabled explicitly in the preview.

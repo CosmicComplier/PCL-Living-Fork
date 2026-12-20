@@ -145,10 +145,10 @@ internal sealed class GlassInstanceWorkspace
         items.Add(Item("按键管理", Route.InstanceKeybindings, InstanceSidebarIcons.Keyboard, refresh: true));
         items.Add(Item("基础设置同步", Route.InstancePersonal, ModBase.Logo.IconButtonPersonalSettings));
         items.Add(Header(_context.ToolsSectionTitle));
-        items.Add(Item("整合包更新", Route.InstancePackUpdate, ModBase.Logo.IconButtonRefresh));
-        if (!pack || mmc) items.Add(Item("导出", Route.InstanceExport, InstanceSidebarIcons.Export, refresh: true));
+        if (!ModModpackMode.Locked(PCLCS.PackFeature.LocalUpdate) || !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate)) items.Add(Item("整合包更新", Route.InstancePackUpdate, ModBase.Logo.IconButtonRefresh));
+        if (ModModpackMode.Policy is { } policy ? !policy.Locked(PCLCS.PackFeature.Export) : !pack || mmc) items.Add(Item("导出", Route.InstanceExport, InstanceSidebarIcons.Export, refresh: true));
         items.Add(Item(_context.HistoryTitle, Route.InstanceRestorePoints, InstanceSidebarIcons.History, refresh: true));
-        items.Add(Item("克隆", Route.InstanceClone, InstanceSidebarIcons.Copy, refresh: true));
+        if (!ModModpackMode.Locked(PCLCS.PackFeature.Clone)) items.Add(Item("克隆", Route.InstanceClone, InstanceSidebarIcons.Copy, refresh: true));
         if (mmc) items.Add(Item("移动实例", Route.InstanceMmcMove, ModBase.Logo.IconButtonOpen));
         items.Add(Header("游戏资源"));
         items.Add(Item("存档", Route.InstanceSaves, ResourceBrowserCatalog.Find(Route.DownloadMap)!.Icon, refresh: true));

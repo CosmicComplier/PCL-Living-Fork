@@ -137,6 +137,8 @@ internal static class MmcComponentEditorUi {
                 if (frozen.JavaImage is not null) VerifyInputs([frozen.JavaImage], token);
                 var preview = result.Preview;
                 task.Name = preview.Differences.Any(value => value.Field == "minecraft") ? "备份存档并修改 MMC 组件" : "修改 MMC 组件";
+                var feature = choice.Edit.Uid == "net.minecraft" ? PCLCS.PackFeature.Minecraft : PCLCS.PackFeature.Loader;
+                if (ModModpackMode.Locked(feature)) throw new IOException(PCLCS.PackGuard.Reason(feature));
                 task.Output = backend.CommitAsync(new(preview, preview.CandidateSha256) {
                     BeforeTransaction = () => {
                         VerifyInputs(frozen.Inputs, token);

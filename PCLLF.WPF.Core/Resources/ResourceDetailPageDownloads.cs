@@ -103,6 +103,10 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
                 return;
             }
 
+            if (ModpackPolicy.Resource(type) is { } feature && PackGuard.Locked(feature)) {
+                download.Hint(PackGuard.Reason(feature), 1);
+                return;
+            }
             // Pin the instance before resolving its isolation mode or enumerating worlds.
             var owner = DownloadTargetInstance ?? download.SelectedInstance();
             if (owner is null) {

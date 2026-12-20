@@ -250,6 +250,10 @@ namespace PCL
         }
         internal static void Start(global::PCL.ModMinecraft.McInstance Instance, global::System.Boolean Restore, global::System.String PointId = null, global::System.Collections.Generic.IEnumerable<global::System.String> DeleteIds = null)
         {
+            if (Restore && ModModpackMode.Locked(PCLCS.PackFeature.Restore)) {
+                ModMain.Hint(PCLCS.PackGuard.Reason(PCLCS.PackFeature.Restore), ModMain.HintType.Red);
+                return;
+            }
             global::PCL.EnvironmentHistoryUi.Service.Start(Instance, Restore, PointId, DeleteIds);
         }
         private static global::System.Boolean StartWork(global::PCL.ModMinecraft.McInstance Instance, global::PCLCS.EnvironmentHistoryWork Work)

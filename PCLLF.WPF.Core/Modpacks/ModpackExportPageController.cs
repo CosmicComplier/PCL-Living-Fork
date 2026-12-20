@@ -32,10 +32,10 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
         view.Name.Text = ""; view.SetNameHint(host.Name(host.Instance())); view.Version.Text = ""; view.SetVersionHint("1.0.0");
         view.SetChecked(view.IncludeAssets, false); view.SetChecked(view.Modrinth, false); view.SetChecked(view.Isolation, true);
         GetOption(view.Basic).Description = host.VersionDescription(host.Instance());
-        ResetConfigOverrides(); ReloadAllSubOptions(); RefreshOptions(); RefreshJavaInfo(); view.ScrollHome();
+        ResetConfigOverrides(); SetPolicy(new()); ReloadAllSubOptions(); RefreshOptions(); RefreshJavaInfo(); view.ScrollHome();
     }
     public TOption GetOption(TCheck check) => (TOption)check.Tag;
-    public IEnumerable<TCheck> AllOptions(bool includeHidden) => view.ReadOptions(includeHidden);
+    public IEnumerable<TCheck> AllOptions(bool includeHidden) => LauncherOptions(includeHidden).Concat(view.ReadOptions(includeHidden));
     public void ReloadAllSubOptions() {
         ReloadSubOptions(view.ResourcePacks, true, true, "resourcepacks", "texturepacks");
         ReloadSubOptions(view.Saves, false, true, "saves"); ReloadSubOptions(view.Shaders, true, true, "shaderpacks");

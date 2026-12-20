@@ -86,8 +86,13 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             }
         }
         host.SetProgress(task, 0.65);
-        bool runtimeChanged = !Same(host.Version(instance).VanillaName, package.Minecraft) || host.Version(instance).ModLoaderVersions.Count != package.Loaders.Count ||
+        bool minecraftChanged = !Same(host.Version(instance).VanillaName, package.Minecraft);
+        bool loaderChanged = host.Version(instance).ModLoaderVersions.Count != package.Loaders.Count ||
             package.Loaders.Any(pair => !host.Version(instance).ModLoaderVersions.ContainsKey(pair.Key) || !Same(host.Version(instance).ModLoaderVersions[pair.Key], pair.Value));
+        bool runtimeChanged = minecraftChanged || loaderChanged;
+        string? Refusal() => PackGuard.ReadPolicy()?.UpdateRefusal(online, minecraftChanged, loaderChanged,
+            plan.Changes.Concat(plan.PreviewChanges).Where(change => change.ApplyAuthor || change.DisableAfterUpdate).SelectMany(change =>
+                new[] { change.Relative, change.LocalRelative, change.Incoming?.Relative, change.DisabledDestination }));
         Dictionary<string, string?> runtimeBefore = new(StringComparer.OrdinalIgnoreCase);
         foreach (string relative in new[] { host.Name(instance) + ".json", host.Name(instance) + ".jar", "PCL/config.json" })
             runtimeBefore[relative] = PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>.Digest(update.Target(host.VersionFolder(instance), relative), token: token);
@@ -95,7 +100,10 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             (runtimeChanged ? "Minecraft 或加载器将更新；存档会保留，请确认新版本兼容。" : "");
         Done(PackUpdateStage.PrepareFiles);
         host.SetStage(task, PackUpdateStage.ConfirmPreview, PackUpdateStageState.AwaitingConfirmation, "等待玩家确认，尚未应用文件");
-        if (host.Preview(summary, plan, () => host.Version(instance)) != 1) throw new OperationCanceledException();
+        plan.PolicyPreviewOnly = PackGuard.ReadPolicy()?[online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate] == PackAccess.Preview;
+        if (Refusal() is { } notice) summary = notice + "\r\n" + summary;
+        if (host.Preview(summary, plan, () => host.Version(instance)) != 1 || plan.PolicyPreviewOnly) throw new OperationCanceledException();
+        if (Refusal() is { } reason) { host.HintRed(reason); throw new OperationCanceledException(); }
         Done(PackUpdateStage.ConfirmPreview);
         Stage(PackUpdateStage.ValidateChoices);
         PackDependencyGraphResult dependencies = update.CheckDependencies(plan, token);
@@ -149,6 +157,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         update.ValidateChoices(plan, token);
         int operationCount = update.PlannedOperationCount(plan, token) + extras.Count + 1;
         bool applying = false;
+        if (Refusal() is { } changed) throw new IOException(changed);
         string backup = update.Commit(plan, host.VersionFolder(instance), token, extras,
             index => {
                 // The first callback runs only after all original files and the
