@@ -90,6 +90,9 @@ public sealed class ModpackPolicy {
         6 => !Locked(PackFeature.Shaders),
         _ => false
     };
+    // The shell uses zero for both the default tab and Install. Redirect navigation
+    // only, leaving explicit installation checks subject to the Create rule.
+    public int ResolveDownloadRoute(int route) => route == 0 && !AllowsDownload(0) ? FirstDownloadRoute() : route;
     public int FirstDownloadRoute() {
         foreach (int route in DownloadRoutes) if (AllowsDownload(route)) return route;
         return -1;
@@ -214,6 +217,9 @@ public static class PackGuard {
         (ModeEnabled() && feature is PackFeature.Download or PackFeature.Other or PackFeature.Link or
             PackFeature.Favorites or PackFeature.Personalization or PackFeature.Create or PackFeature.Import or
             PackFeature.Delete or PackFeature.Minecraft or PackFeature.Loader);
+    public static void ThrowIfLocked(PackFeature feature) {
+        if (Locked(feature)) throw new OperationCanceledException(Reason(feature));
+    }
     // Only active writers subscribe. A session unlock may end while their worker is queued.
     private sealed class Writer : IDisposable {
         internal readonly PackFeature Feature;
@@ -226,7 +232,7 @@ public static class PackGuard {
         var writer = new Writer(feature, cancel);
         lock (writers) writers.Add(writer);
         try {
-            if (Locked(feature)) throw new OperationCanceledException(Reason(feature));
+            ThrowIfLocked(feature);
             return writer;
         } catch { writer.Dispose(); throw; }
     }

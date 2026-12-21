@@ -68,7 +68,8 @@ internal static partial class MmcPackageUpdateUi {
         Func<MmcInstancePackageUpdateBackend<ModNet.NetFile>, ModLoader.LoaderTask<string, MmcInstancePackageUpdateResult>, CancellationToken,
             MmcInstancePackageUpdatePreviewResult> prepare) {
         var method = online ? PCLCS.PackFeature.OnlineUpdate : PCLCS.PackFeature.LocalUpdate;
-        if (ModModpackMode.Locked(method)) throw new IOException(PCLCS.PackGuard.Reason(method));
+        var initialPolicy = ModModpackMode.Policy;
+        if (initialPolicy?.Locked(method) == true) throw new IOException(PCLCS.PackGuard.Reason(method));
         if (services.Metadata is null || services.CacheRoots is null) throw new IOException("MMC 更新缺少下载和元数据服务。");
         // Read settings before Commit takes configuration quiescence. The backup
         // callback itself only uses the supplied game root and captured retention.
@@ -102,9 +103,10 @@ internal static partial class MmcPackageUpdateUi {
                     if (selected.Status == MmcInstanceBackendStatus.Cancelled) throw new OperationCanceledException(token);
                     preview = RequirePreview(selected);
                     token.ThrowIfCancellationRequested(); task.Name = "等待确认 MMC 更新结果";
+                    var refusal = preview.CreatePolicyCheck(online, initialPolicy is not null);
                     int decision = ModBase.RunInUiWait(() => {
                         token.ThrowIfCancellationRequested();
-                        return ConfirmPreview is not null ? ConfirmPreview(preview) : Confirm(preview, online);
+                        return ConfirmPreview is not null ? ConfirmPreview(preview) : Confirm(preview, refusal);
                     });
                     token.ThrowIfCancellationRequested();
                     if (decision == 3) continue;
@@ -114,7 +116,6 @@ internal static partial class MmcPackageUpdateUi {
                     if (!preview.Errors.IsEmpty || preview.RequiresChoices)
                         throw new IOException("所选更新内容仍有未解决的选择或依赖错误，请重新预览。\n" + string.Join("\n", preview.Errors));
                     task.Name = preview.ChangesMinecraftVersion ? "备份存档并更新 MMC 环境" : "更新 MMC 整合包";
-                    var refusal = preview.CreatePolicyCheck(online);
                     void ValidatePolicy() {
                         if (refusal() is { } reason) throw new IOException(reason);
                     }
@@ -125,6 +126,7 @@ internal static partial class MmcPackageUpdateUi {
                             services.TransactionObserved?.Invoke(phase, index);
                             if (phase == MmcTransactionCheckpoint.BeforeMutation) ValidatePolicy();
                         },
+                        ValidateCommitPolicy = ValidatePolicy,
                         BeforeCommitDecision = () => {
                             ValidatePolicy();
                             fence.EnterDecision(token);
@@ -201,9 +203,9 @@ internal static partial class MmcPackageUpdateUi {
         return ModMain.MyMsgBoxConfirmContent("选择个人修改、组件覆盖和禁用状态。下一步会重新核对这些选择。", "选择 MMC 更新内容", "重新计算预览", () => view, IsWarn: false) == 1
             ? view.ReadChoices() : null;
     }
-    private static int Confirm(MmcInstancePackageUpdatePreview preview, bool online) {
+    private static int Confirm(MmcInstancePackageUpdatePreview preview, Func<string> refusal) {
         var view = new MmcPackageUpdatePreviewView(preview, editable: false);
-        if (preview.CreatePolicyCheck(online)() is { } reason) {
+        if (refusal() is { } reason) {
             view.SetCanConfirm(true);
             ModMain.MyMsgBoxConfirmContent(reason, "整合包更新预览", "关闭预览", () => view, IsWarn: false);
             return 2;

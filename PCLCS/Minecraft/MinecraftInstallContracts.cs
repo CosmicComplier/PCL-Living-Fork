@@ -12,6 +12,7 @@ public class MinecraftInstallRequestData<TForge, TNeo, TResource, TLite>
     where TForge : class where TNeo : class where TResource : class where TLite : class {
     public string NewInstanceName = null!, InstanceFolder = null!;
     public McComponents Components = null!;
+    public McComponents? OriginalComponents;
     public string? MinecraftJson;
     public TForge? ForgeEntry;
     public TNeo? NeoForgeEntry;

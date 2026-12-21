@@ -263,7 +263,8 @@ internal static class ModpackPolicyChecks {
             PackGuard.ReadPolicy = () => controller.Policy;
             PackGuard.ModeEnabled = () => controller.Enabled;
             Native.Check(controller.BlocksRoute(2, 0) && controller.BlocksRoute(2, 2) && controller.BlocksRoute(2, 3) &&
-                !controller.BlocksRoute(2, 5) && controller.Policy!.FirstDownloadRoute() == 4,
+                !controller.BlocksRoute(2, 5) && controller.Policy!.FirstDownloadRoute() == 4 &&
+                controller.Policy.ResolveDownloadRoute(0) == 4 && controller.Policy.ResolveDownloadRoute(2) == 2,
                 "Visible download navigation ignored blocked subpages");
             Native.Check(!controller.BlocksRoute(3, 0) && !controller.BlocksRoute(4, 0) && !controller.BlocksRoute(5, 0) &&
                 controller.NormalizeSetupPage(2) == 2 && classic.NormalizeSetupPage(2) == 2, "Hidden entries blocked direct navigation");

@@ -86,6 +86,7 @@ public sealed class InstanceClonePageController<TInstance, TOptions> where TInst
         string name = view.NameText();
         TOptions options = host.CreateOptions();
         options.CopySaves = view.CopySaves(); options.CopyScreenshots = view.CopyScreenshots(); options.CopyServers = view.CopyServers();
+        if (PackGuard.Locked(PackFeature.Clone)) { view.CloneButton.IsEnabled = false; return; }
         host.Start(owner, name, options);
         UpdateTaskState();
     }

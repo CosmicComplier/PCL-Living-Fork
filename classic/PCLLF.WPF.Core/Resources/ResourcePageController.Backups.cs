@@ -197,7 +197,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     private void RefreshBackupActions() {
         List<string> ids = SelectedBackupIds();
         bool isBackup = ids.Count > 0;
-        View.BtnBackupAll.IsEnabled = !Busy && !Host.BackupBusy() && Owner is not null && Entries.Count > 0;
+        View.BtnBackupAll.IsEnabled = !ReadOnlyResource && !Busy && !Host.BackupBusy() && Owner is not null && Entries.Count > 0;
         View.BtnBackupRestore.Visibility = isBackup ? Visibility.Visible : Visibility.Collapsed;
         View.BtnBackupRestore.IsEnabled = !ReadOnlyResource && !Busy && !Host.BackupBusy() && ids.Count == 1;
         View.BtnExport.Visibility = isBackup ? Visibility.Collapsed : Visibility.Visible;
@@ -212,6 +212,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     }
 
     public void BackupAll() {
+        if (ReadOnlyResource) { Host.Hint(PackGuard.Reason(PackFeature.Maps), false); return; }
         if (Owner is not null && View.CommitBackupSettings()) Host.StartBackup(Owner, null, null);
     }
 

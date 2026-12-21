@@ -152,6 +152,7 @@ internal static class MmcComponentEditorUi {
                         services.TransactionObserved?.Invoke(phase, index);
                         if (phase == MmcTransactionCheckpoint.BeforeMutation) ValidatePolicy();
                     },
+                    ValidateCommitPolicy = ValidatePolicy,
                     BeforeCommitDecision = () => {
                         // The backend has finished its final world/source scan.
                         // Cancellation remains effective throughout that scan.

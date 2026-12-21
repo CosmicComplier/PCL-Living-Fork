@@ -117,9 +117,9 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
     public string ApplyTransaction(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<int>? beforeApply = null, string? box = null) =>
         ApplyTransactionWithProgress(gameRoot, versionFolder, operations, token, null, beforeApply, box);
 
-    public string ApplyTransactionWithProgress(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<double>? progress, Action<int>? beforeApply = null, string? box = null) {
+    public string ApplyTransactionWithProgress(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<double>? progress, Action<int>? beforeApply = null, string? box = null, Action? validatePolicy = null) {
         using var gameLock = AcquireGameLock(gameRoot);
-        return ApplyUnderLock(gameRoot, versionFolder, operations, token, progress, beforeApply, box);
+        return ApplyUnderLock(gameRoot, versionFolder, operations, token, progress, beforeApply, box, validatePolicy);
     }
 
     // Ownership lasts as long as the named kernel object exists. A nested recovery

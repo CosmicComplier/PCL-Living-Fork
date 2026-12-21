@@ -53,12 +53,11 @@ public sealed class MmcInstancePackageUpdatePreview {
 
     // Display rows omit some mutations, including the destination of disabled files.
     // Freeze only the affected categories. Permissions may change during the transaction.
-    public Func<string?> CreatePolicyCheck(bool online) {
+    public Func<string?> CreatePolicyCheck(bool online, bool hadPolicy = false) {
         var paths = Plan.Changes.Concat(Plan.PreviewChanges).SelectMany(change => change.AffectedPaths()).ToArray();
         var affected = ModpackPolicy.UpdateFeatures(ChangesMinecraftVersion,
             Components.Any(c => c.Uid != "net.minecraft" && (c.Before != c.AuthorAfter || c.Removed)),
             paths, !RuntimeChanges.IsEmpty || paths.Any(ModpackPolicy.ReplacesLaunchSettings));
-        bool hadPolicy = false;
         return () => {
             var current = PackGuard.ReadPolicy();
             if (current is null && hadPolicy && PackGuard.ModeEnabled()) return "整合包限制配置已失效，请重新检查更新。";
@@ -87,6 +86,7 @@ public sealed record MmcInstancePackageUpdatePreviewResult(MmcInstanceBackendSta
 public sealed record MmcInstancePackageUpdateCommitRequest(MmcInstancePackageUpdatePreview Preview, string ExpectedPreviewSha256) {
     public Action<MmcTransactionCheckpoint, int>? TransactionCheckpoint { get; init; }
     public Action? BeforeTransaction { get; init; }
+    public Action? ValidateCommitPolicy { get; init; }
     public Action? BeforeCommitDecision { get; init; }
 }
 public sealed record MmcInstancePackageUpdateResult(MmcInstanceBackendStatus Status, MmcInstanceDefinition? Definition = null,

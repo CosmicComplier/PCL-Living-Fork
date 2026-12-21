@@ -16,7 +16,10 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
     where TFile : PackUpdateFileData where TPackage : PackUpdatePackageData<TFile>
     where TChange : PackUpdateChangeData<TFile> where TPlan : PackUpdatePlanData<TPackage, TChange>
     where TVersion : ResourceVersionModelData where TInstance : class where TTask : class where TCombo : class where TWorker : class where TProgress : class {
-    public void Execute(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion = null) {
+    public void Execute(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion = null) =>
+        ExecuteCore(instance, online, archivePath, task, requestedVersion, PackGuard.ReadPolicy() is not null);
+
+    private void ExecuteCore(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion, bool hadPolicy) {
         MmcInstanceCapabilities.RequireLegacy(host.VersionFolder(instance), "旧整合包更新");
         CancellationToken token = host.Cancellation(task); string stage = host.TempFolder();
         void Stage(PackUpdateStage phase, string? detail = null) => host.SetStage(task, phase, PackUpdateStageState.Running, detail);
@@ -106,11 +109,18 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             (runtimeChanged ? "Minecraft 或加载器将更新；存档会保留，请确认新版本兼容。" : "");
         Done(PackUpdateStage.PrepareFiles);
         host.SetStage(task, PackUpdateStage.ConfirmPreview, PackUpdateStageState.AwaitingConfirmation, "等待玩家确认，尚未应用文件");
-        var previewPolicy = PackGuard.ReadPolicy();
+        ModpackPolicy? ReadUpdatePolicy() {
+            var current = PackGuard.ReadPolicy();
+            if (current is null && hadPolicy && PackGuard.ModeEnabled())
+                throw new IOException("整合包限制配置已失效，已停止更新。请重新检查更新。");
+            hadPolicy |= current is not null;
+            return current;
+        }
+        var previewPolicy = ReadUpdatePolicy();
         plan.PolicyPreviewOnly = previewPolicy?[online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate] == PackAccess.Preview;
         if (previewPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } notice) summary = notice + "\r\n" + summary;
         if (host.Preview(summary, plan, () => host.Version(instance)) != 1 || plan.PolicyPreviewOnly) throw new OperationCanceledException();
-        var confirmedPolicy = PackGuard.ReadPolicy();
+        var confirmedPolicy = ReadUpdatePolicy();
         if (confirmedPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } reason) { host.HintRed(reason); throw new OperationCanceledException(); }
         Done(PackUpdateStage.ConfirmPreview);
         Stage(PackUpdateStage.ValidateChoices);
@@ -168,12 +178,8 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         // The choices are final. Cache only what the transaction touches, never the
         // authorization decision. A late refusal must propagate into transaction rollback.
         var affected = AffectedFeatures();
-        bool hadPolicy = previewPolicy is not null || confirmedPolicy is not null;
         void ValidateCommitPolicy() {
-            var current = PackGuard.ReadPolicy();
-            if (current is null && hadPolicy && PackGuard.ModeEnabled())
-                throw new IOException("整合包限制配置已失效，已停止更新。请重新检查更新。");
-            hadPolicy |= current is not null;
+            var current = ReadUpdatePolicy();
             if (current?.UpdateRefusal(online, affected) is { } changed) throw new IOException(changed);
         }
         ValidateCommitPolicy();

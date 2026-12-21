@@ -110,7 +110,9 @@ public sealed partial class MmcInstancePackageUpdateBackend<TNetFile> where TNet
             if (Fingerprint(preview, token) != request.ExpectedPreviewSha256) throw new IOException("The chosen source/file/component state changed before the update transaction.");
             using var scope = quiet.Single(value => value.State.Root == currentPaths.InstanceRoot).OpenStructuralWrite(currentLease, current.Generation);
             MmcInstanceDefinitionChangeBackend<TNetFile>.PackageManifest(scope, resolution.Profile!, compiled, current.InstanceId, next);
-            var result = scope.Execute(new(current.InstanceId, current.Generation, next, MmcInstanceDefinitionChangeBackend<TNetFile>.PackageMerge(mutations)), token, (phase, index) => {
+            var result = scope.Execute(new(current.InstanceId, current.Generation, next, MmcInstanceDefinitionChangeBackend<TNetFile>.PackageMerge(mutations)) {
+                ValidateCommit = request.ValidateCommitPolicy
+            }, token, (phase, index) => {
                 if (phase == MmcTransactionCheckpoint.CommitDecided) decided = true;
                 request.TransactionCheckpoint?.Invoke(phase, index);
                 if (phase == MmcTransactionCheckpoint.BeforeDecision) {

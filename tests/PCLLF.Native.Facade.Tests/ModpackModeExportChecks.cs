@@ -38,6 +38,13 @@ internal static partial class ModpackModeChecks {
         host.Modable = _ => true;
         host.Version = _ => new McVersion("26.2", true);
         Native.Call(type, "RefreshOptions", controller);
+        var settings = new[] { "CheckOptionsPclCustom", "CheckOptionsModpackMode", "CheckOptionsPcl" }
+            .Select(name => Part<CheckBox>(export, name)).ToArray();
+        foreach (var setting in settings) setting.IsChecked = false;
+        Native.Call(type, "RefreshOptions", controller);
+        Native.Check(settings.All(setting => setting.IsChecked == false), "Refreshing file rules reset launcher choices");
+        foreach (var setting in settings.Reverse()) setting.IsChecked = true;
+        if (slot.Content is null) button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         var policy = Native.Property(type, "Policy");
         System.Windows.Controls.ComboBox ModRule() {
             var editor = (FrameworkElement)slot.Content;

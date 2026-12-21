@@ -16,6 +16,7 @@ public sealed partial class DownloadModifyPageController<TInstance, TState, TCar
         }
         UpdateStartButton(); if (!host.View().Start.IsEnabled) return;
         TInstance targetInstance = host.InitInput(); McComponents target = request.Components!; string name = request.NewInstanceName; bool changedName = !string.Equals(name, targetInstance.Name, StringComparison.Ordinal);
+        request.OriginalComponents = State.InitialTarget;
         request.NewInstanceName = changedName ? name : null!; request.InstanceFolder = targetInstance.PathVersion;
         List<string> warnings = new();
         if (host.ModpackEnabled() && !State.InitialTarget!.IsEquivalentTo(target)) warnings.Add("正在修改整合包的已安装组件。加载器、OptiFine 或辅助组件的版本变化可能导致 Mod 不兼容、整合包无法启动，请确认后继续。");

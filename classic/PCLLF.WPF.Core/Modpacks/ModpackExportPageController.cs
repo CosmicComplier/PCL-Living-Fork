@@ -31,12 +31,12 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
         state.SetCurrentInstance(host.VersionFolder(host.Instance()));
         view.Name.Text = ""; view.SetNameHint(host.Name(host.Instance())); view.Version.Text = ""; view.SetVersionHint("1.0.0");
         view.SetChecked(view.IncludeAssets, false); view.SetChecked(view.Modrinth, false); view.SetChecked(view.Isolation, true);
+        view.SetChecked(view.Launcher, true); view.SetChecked(view.Custom, true); view.SetChecked(view.ModpackMode, true);
         GetOption(view.Basic).Description = host.VersionDescription(host.Instance());
         ResetConfigOverrides(); SetPolicy(new()); ReloadAllSubOptions(); RefreshOptions(); RefreshJavaInfo(); view.ScrollHome();
     }
     public TOption GetOption(TCheck check) => (TOption)check.Tag;
     public IEnumerable<TCheck> AllOptions(bool includeHidden) {
-        foreach (TCheck launcher in LauncherOptions(includeHidden)) yield return launcher;
         foreach (UIElement element in view.Options.Children) {
             if (!includeHidden && element.Visibility != Visibility.Visible) continue;
             if (element is TCheck check) yield return check;
@@ -99,6 +99,7 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
                 return false;
             });
         }
+        RefreshLauncherLabels();
         foreach (TCheck check in AllOptions(true)) {
             TOption option = GetOption(check);
             if (string.IsNullOrEmpty(option.Rules) && string.IsNullOrEmpty(option.ShowRules)) { check.Visibility = Visibility.Visible; view.SetChecked(check, option.DefaultChecked); }

@@ -164,6 +164,15 @@ internal static class MmcPackageUpdateUiChecks {
                 Native.Check(tightened && !committed && published.Count == 0 && data.Primary.PrimarySha256 == before.PrimarySha256 &&
                     data.Primary.Definition!.Generation == before.Definition!.Generation, "Restriction change crossed the durable decision");
             } finally { PCLCS.PackGuard.ReadPolicy = previous; }
+            var previousEnabled = PackGuard.ModeEnabled;
+            try {
+                PackGuard.ReadPolicy = () => null;
+                PackGuard.ModeEnabled = () => true;
+                var refusal = selected!.CreatePolicyCheck(false, hadPolicy: true);
+                Native.Check(refusal() is not null, "An update lost its starting policy before preview");
+                PackGuard.ModeEnabled = () => false;
+                Native.Check(refusal() is null, "An explicit unlock was treated as a missing policy");
+            } finally { PackGuard.ReadPolicy = previous; PackGuard.ModeEnabled = previousEnabled; }
         }
         internal void CancellationAtDecision(bool decided) {
             var data = New(decided ? "after-decision" : "before-decision"); string before = data.Primary.PrimarySha256!;

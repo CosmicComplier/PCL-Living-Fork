@@ -57,12 +57,15 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
     }
     public void ResetConfigOverrides() { RulesOverrides = null; state.SetPackPath(null); state.SetExtra(null); view.ScrollHome(); }
     public void OptionsMouseDown() { if (RulesOverrides is null) return; ResetConfigOverrides(); }
-    // These controls remain editable when a file list is supplied by an imported configuration.
-    private IEnumerable<TCheck> LauncherOptions(bool includeHidden) {
-        yield return view.Launcher;
-        if (!includeHidden && !view.Checked(view.Launcher)) yield break;
-        yield return view.Custom;
-        yield return view.ModpackMode;
+    // Launcher settings are independent of file rules and survive file list refreshes.
+    private void RefreshLauncherLabels() {
+        foreach (var check in new[] { view.Launcher, view.Custom, view.ModpackMode }) {
+            if (check.Tag is not ModpackExportOptionData option) continue;
+            var label = view.Inlines(check);
+            label.Clear();
+            label.Add(new Run(option.Title));
+            if (!string.IsNullOrEmpty(option.Description)) label.Add(new Run("   " + option.Description) { Foreground = view.Gray() });
+        }
     }
     private void SetPolicy(ModpackPolicy policy) {
         view.PolicySlot.Content = null;
