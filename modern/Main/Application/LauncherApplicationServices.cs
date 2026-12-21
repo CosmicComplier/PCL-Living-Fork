@@ -61,9 +61,7 @@ public static class LauncherApplicationServices {
             !ModMinecraft.McInstanceLock.BlocksNavigation(instance!) &&
             (instance is null || !ModModpackMode.Enabled ||
                 (ModModpackMode.AllowsInstance(instance.PathVersion) &&
-                 (!ModModpackMode.Locked(PCLCS.PackFeature.Switch) || SelectionOwner.Runtime.Instance is not { } current ||
-                  !ModModpackMode.AllowsInstance(current.PathVersion) ||
-                  MeloongCore.PathUtils.IsSame(current.PathVersion, instance.PathVersion)))),
+                 PCLCS.PackGuard.CanSelectInstance(SelectionOwner.Runtime.Instance?.PathVersion, instance.PathVersion))),
         CanChangeFolder = () => !ModModpackMode.Enabled,
         ReadFolder = () => ModMinecraft.McFolderSelected,
         SetFolder = folder => ModMinecraft.McFolderSelected = folder,

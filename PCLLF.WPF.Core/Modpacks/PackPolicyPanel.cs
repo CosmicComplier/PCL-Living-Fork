@@ -228,7 +228,7 @@ public static class PackPolicyPanel {
         return root;
     }
 
-    public static FrameworkElement Restrictions(ModpackPolicy? policy, Action close, Action<bool>? confirm) {
+    public static FrameworkElement Restrictions(ModpackPolicy? policy, Action close, Action<bool>? confirm, Action? openPersonalization = null) {
         bool detailsOnly = confirm is null;
         var header = Create(detailsOnly ? "当前限制" : "解除整合包模式", "这些规则适用于此启动器中的所有实例。", out var body);
         AddAction(header, ActionButton(detailsOnly ? "收起" : "取消", close));
@@ -265,6 +265,13 @@ public static class PackPolicyPanel {
                 body.Children.Add(heading);
             }
             body.Children.Add(card);
+        }
+        if (detailsOnly && openPersonalization is not null && policy is not null &&
+            policy[PackFeature.Personalization] == PackAccess.Hidden &&
+            new[] { PackFeature.Theme, PackFeature.Home, PackFeature.Background, PackFeature.Custom }.Any(f => !policy.Locked(f))) {
+            var settings = ActionButton("打开可用的个性化设置", openPersonalization);
+            settings.Margin = new Thickness(0, 12, 0, 0);
+            body.Children.Add(settings);
         }
         if (confirm is not null) {
             var accept = ActionButton("我已了解风险，解除限制", () => {

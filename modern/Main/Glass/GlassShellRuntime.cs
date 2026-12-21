@@ -441,7 +441,11 @@ internal sealed class GlassShellRuntime : IDisposable {
     private void OnNavigationRequested(int page) {
         VerifyUsable();
         if (page is not (0 or 1 or 10 or 2 or 3 or 4)) return;
-        _owner.PageChange((FormMain.PageType)page);
+        if ((FormMain.PageType)page == FormMain.PageType.Download && ModModpackMode.Policy is { } policy) {
+            int route = policy.FirstDownloadRoute();
+            if (route < 0) return;
+            _owner.PageChange(FormMain.PageType.Download, (FormMain.PageSubType)route);
+        } else _owner.PageChange((FormMain.PageType)page);
         _requestWorkspaceRefresh();
     }
     private void OnDependencyCheckChanged(bool value) => SetLaunchSetting("LaunchModDependencyCheck", value);

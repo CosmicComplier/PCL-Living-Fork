@@ -79,6 +79,22 @@ public sealed class ModpackPolicy {
     public bool CanApply => this[PackFeature.OnlineUpdate] == PackAccess.Allow || this[PackFeature.LocalUpdate] == PackAccess.Allow;
     public bool UpdateProtected { get; set; }
     public bool Locked(PackFeature feature) => this[feature] is PackAccess.Disabled or PackAccess.ReadOnly or PackAccess.Hidden;
+    // Shared PageSubType values in the classic and modern download browsers.
+    private static readonly int[] DownloadRoutes = { 0, 2, 3, 4, 5, 6, 7 };
+    public bool AllowsDownload(int route) => route switch {
+        0 => !Locked(PackFeature.Create),
+        2 => !Locked(PackFeature.Mods),
+        3 => !Locked(PackFeature.Import),
+        4 or 7 => !Locked(PackFeature.Maps),
+        5 => !Locked(PackFeature.ResourcePacks),
+        6 => !Locked(PackFeature.Shaders),
+        _ => false
+    };
+    public int FirstDownloadRoute() {
+        foreach (int route in DownloadRoutes) if (AllowsDownload(route)) return route;
+        return -1;
+    }
+
     public static PackFeature? Resource(ResourceTypes type) => type switch {
         ResourceTypes.Mod => PackFeature.Mods, ResourceTypes.ResourcePack => PackFeature.ResourcePacks,
         ResourceTypes.Shader => PackFeature.Shaders, ResourceTypes.Map or ResourceTypes.DataPack => PackFeature.Maps,
@@ -108,7 +124,8 @@ public sealed class ModpackPolicy {
         if (key.StartsWith("Ram", StringComparison.Ordinal) || key is "ArgumentRam" or "ArgumentRamType") return PackFeature.Memory;
         if (key == "AdvanceDisableJLW") return PackFeature.Java;
         if (key is "AdvanceJvm" or "AdvanceGC") return PackFeature.Jvm;
-        if (key is "AdvanceGame" or "AdvanceRun" or "AdvanceRunWait") return PackFeature.Arguments;
+        if (key.StartsWith("Argument", StringComparison.Ordinal) || key.StartsWith("Advance", StringComparison.Ordinal) ||
+            key is "ServerEnter" or "FastPrepare" or "ShowLog") return PackFeature.Arguments;
         return null;
     }
 
@@ -132,19 +149,26 @@ public sealed class ModpackPolicy {
     }
 
     public string? UpdateRefusal(bool online, bool minecraft, bool loader, IEnumerable<string?> paths,
-                                 bool runtimeSettings = false) {
-        var source = online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate;
-        if (Locked(source)) return PackGuard.Reason(source);
-        if (this[source] == PackAccess.Preview) return "整合包作者仅允许预览本次更新。没有应用更改。";
-        if (UpdateProtected) return null;
+                                 bool runtimeSettings = false) =>
+        UpdateRefusal(online, UpdateFeatures(minecraft, loader, paths, runtimeSettings));
+
+    internal static HashSet<PackFeature> UpdateFeatures(bool minecraft, bool loader, IEnumerable<string?> paths, bool runtimeSettings) {
         var affected = new HashSet<PackFeature>();
         if (minecraft) affected.Add(PackFeature.Minecraft);
         if (loader) affected.Add(PackFeature.Loader);
         if (runtimeSettings) affected.UnionWith(new[] { PackFeature.Memory, PackFeature.Java, PackFeature.Jvm, PackFeature.Arguments });
         foreach (var path in paths)
             if (FileFeature(path) is { } feature) affected.Add(feature);
+        return affected;
+    }
+
+    internal string? UpdateRefusal(bool online, HashSet<PackFeature> affected) {
+        var source = online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate;
+        if (Locked(source)) return PackGuard.Reason(source);
+        if (this[source] == PackAccess.Preview) return "整合包作者仅允许预览本次更新。没有应用更改。";
+        if (UpdateProtected || !affected.Any(Locked)) return null;
         var conflicts = Rules.Where(rule => affected.Contains(rule.Feature) && Locked(rule.Feature)).Select(rule => rule.Title).ToList();
-        return conflicts.Count == 0 ? null : "更新涉及受保护的内容：" + string.Join("、", conflicts) +
+        return "更新涉及受保护的内容：" + string.Join("、", conflicts) +
             "。请在 设置 → 启动器 解除限制后重试，未应用任何更改。";
     }
 
@@ -180,6 +204,10 @@ public static class PackGuard {
     // pack only the Create rule controls installation shortcuts, even if the tab is hidden.
     public static bool CanOfferInstall(bool packMode, bool normallyVisible) =>
         packMode ? ReadPolicy()?.Locked(PackFeature.Create) == false : normallyVisible;
+    // Initial discovery uses the loader's selection path. User commands can only
+    // reselect the same instance while switching is disabled.
+    public static bool CanSelectInstance(string? current, string requested) =>
+        !Locked(PackFeature.Switch) || (!string.IsNullOrEmpty(current) && MeloongCore.PathUtils.IsSame(current!, requested));
     public static bool ProtectsSetting(string? key) => ModpackPolicy.Setting(key) is { } feature && Locked(feature);
     public static Func<bool> ModeEnabled { get; set; } = () => false;
     public static bool Locked(PackFeature feature) => ReadPolicy()?.Locked(feature) ??

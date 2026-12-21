@@ -6,7 +6,8 @@ namespace PCLCS;
 // The two shells share the persisted policy, while UI handles stay local to their controller.
 public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
     private readonly object policyLock = new();
-    private string? loadedPath;
+    private string? loadedPath, loadedJson;
+    private bool reportedReadError;
     private ModpackPolicy? loaded;
     public bool Enabled => !host.Session.TemporarilyUnlocked && CanEnable && host.Setting(SettingKey);
     public ModpackPolicy? Policy {
@@ -14,12 +15,22 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
             if (!Enabled) return null;
             string path = ModpackPolicy.PathIn(host.BaseFolder());
             lock (policyLock) {
-                if (path == loadedPath) return loaded;
-                loadedPath = path;
-                loaded = null;
+                // Compare the file itself, including replacements that preserve length and timestamp.
+                // Only reuse a parsed policy while its source still matches.
+                string? json = null;
                 try {
-                    if (File.Exists(path)) loaded = ModpackPolicy.Parse(File.ReadAllText(path));
+                    if (File.Exists(path)) json = File.ReadAllText(path);
+                    if (path == loadedPath && json == loadedJson && (!reportedReadError || json is not null)) return loaded;
+                    loaded = json is null ? null : ModpackPolicy.Parse(json);
+                    loadedPath = path;
+                    loadedJson = json;
+                    reportedReadError = false;
                 } catch (Exception error) {
+                    loaded = null;
+                    if (reportedReadError && loadedPath == path && loadedJson == json) return null;
+                    loadedPath = path;
+                    loadedJson = json;
+                    reportedReadError = true;
                     Logger.Warn(error, "读取整合包限制失败");
                     Application.Current?.Dispatcher.BeginInvoke(new Action(() =>
                         Message("无法读取 PCL\\ModpackPolicy.json，已沿用旧版整合包限制。仍可在设置中关闭整合包模式。", "整合包配置无效")));
@@ -35,11 +46,11 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
         var routes = host.Routes;
         if (!Enabled || page == routes.SetupLaunch || page == routes.SetupSystem ||
             page == routes.Java || page == routes.Personal || page == routes.LauncherUpdate ||
-            (page == routes.SetupUi && !Restricted(PackFeature.Personalization))) return page;
+            (page == routes.SetupUi && Policy is not null)) return page;
         return routes.SetupSystem;
     }
     public bool BlocksPage(int page) =>
-        page == host.Routes.Download && Restricted(PackFeature.Download) ||
+        page == host.Routes.Download && (Restricted(PackFeature.Download) || Policy?.FirstDownloadRoute() == -1) ||
         page == host.Routes.Other && Restricted(PackFeature.Other) ||
         page == host.Routes.Link && Restricted(PackFeature.Link) ||
         page == host.Routes.Favorites && Restricted(PackFeature.Favorites);
@@ -47,17 +58,10 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
     // Both shells persist the same download page IDs. Hiding the navigation tab does
     // not remove context actions for individually allowed installs.
     public bool BlocksRoute(int page, int subPage) {
-        if (!BlocksPage(page)) return false;
-        if (page != host.Routes.Download || Policy is not { } policy) return true;
-        return subPage switch {
-            0 => policy.Locked(PackFeature.Create),
-            2 => policy.Locked(PackFeature.Mods),
-            3 => policy.Locked(PackFeature.Import),
-            4 or 7 => policy.Locked(PackFeature.Maps),
-            5 => policy.Locked(PackFeature.ResourcePacks),
-            6 => policy.Locked(PackFeature.Shaders),
-            _ => true
-        };
+        // Legacy packs have no separate navigation and action rules.
+        if (Policy is not { } policy) return BlocksPage(page);
+        if (page != host.Routes.Download) return false;
+        return subPage == -1 ? policy.FirstDownloadRoute() < 0 : !policy.AllowsDownload(subPage);
     }
 
     public void ConfirmUnlock(bool remember) {
@@ -79,9 +83,11 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
         // Only the inline risk confirmation may disable an active policy.
         if (readChecked() && !Enabled &&
             Message("要为此启动器中的所有实例重新开启限制吗？已经完成的修改会保留。", "开启整合包模式", "开启", "取消", true) == 1) {
-            host.Session.TemporarilyUnlocked = false;
-            if (host.Setting(SettingKey)) OnChanged(true);
-            else host.SetSetting(SettingKey, true);
+            lock (host.Session) {
+                host.Session.TemporarilyUnlocked = false;
+                if (host.Setting(SettingKey)) OnChanged(true);
+                else host.SetSetting(SettingKey, true);
+            }
         }
         writeChecked(Enabled);
     }

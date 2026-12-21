@@ -69,6 +69,11 @@ internal static class ModpackPolicyChecks {
             Click(surface, expected is null ? "取消" : "我已了解风险，解除限制");
             Native.Check(expected == result && surface.Child is null, "Unlock choice changed");
         }
+        bool opened = false;
+        surface.Child = PackPolicyPanel.Restrictions(source, () => surface.Child = null, null, () => opened = true);
+        Layout("restrictions", 608);
+        Click(surface, "打开可用的个性化设置");
+        Native.Check(opened, "Allowed personalization has no direct route");
         Native.Check(windowCount == System.Windows.Application.Current.Windows.Count, "Inline panel opened another window");
 
         void Layout(string name, int width) {
@@ -100,6 +105,36 @@ internal static class ModpackPolicyChecks {
         public void ClearSelection(bool animate) { }
         public void Bind(object owner, string name, List<Newtonsoft.Json.Linq.JObject> points) { }
         public void PrefixTitle(string name) { }
+    }
+
+    private static void CheckMissingLoaderActions(ModpackPolicy policy) {
+        var createRule = policy[PackFeature.Create];
+        var switchRule = policy[PackFeature.Switch];
+        var hint = new System.Windows.Controls.TextBlock();
+        int installs = 0, launches = 0, selections = 0;
+        var page = new InstanceModDisabledController {
+            Download = new Button(), Version = new Button(), Hint = hint,
+            Modpack = () => true, DownloadHidden = () => true, HiddenForceShow = () => false,
+            SelectShowHidden = () => false, Resize = () => { },
+            DownloadPage = () => installs++, LaunchPage = () => launches++, SelectPage = () => selections++
+        };
+        foreach (bool create in new[] { true, false })
+        foreach (bool select in new[] { true, false }) {
+            policy[PackFeature.Create] = create ? PackAccess.Allow : PackAccess.Disabled;
+            policy[PackFeature.Switch] = select ? PackAccess.Allow : PackAccess.Disabled;
+            page.Loaded();
+            Native.Check((page.Download.Visibility == Visibility.Visible) == create &&
+                (page.Version.Visibility == Visibility.Visible) == select &&
+                hint.Text.Contains("转到下载页面") == create && hint.Text.Contains("版本选择") == select,
+                "Missing-loader actions did not match create and switch rules");
+            installs = launches = selections = 0;
+            page.OpenDownload();
+            page.OpenVersions();
+            Native.Check(installs == (create ? 1 : 0) && launches == (select ? 1 : 0) && selections == launches,
+                "Missing-loader navigation ignored policy");
+        }
+        policy[PackFeature.Create] = createRule;
+        policy[PackFeature.Switch] = switchRule;
     }
 
     private static void CheckBackupDeletion(ModpackPolicy policy) {
@@ -185,7 +220,7 @@ internal static class ModpackPolicyChecks {
         };
         var controller = new Modern(host);
         var classic = new Classic(new() {
-            Session = host.Session, Setting = host.Setting, BaseFolder = host.BaseFolder, MainWindow = host.MainWindow,
+            Setting = host.Setting, BaseFolder = host.BaseFolder, MainWindow = host.MainWindow,
             Routes = new() { Download = 2, Other = 3, Link = 4, Favorites = 5 }
         });
         Native.Check(!controller.BlocksPage(2) && controller.BlocksPage(3) && !classic.BlocksPage(2) &&
@@ -202,8 +237,32 @@ internal static class ModpackPolicyChecks {
         try {
             PackGuard.ReadPolicy = () => controller.Policy;
             PackGuard.ModeEnabled = () => controller.Enabled;
+            Native.Check(controller.BlocksRoute(2, 0) && controller.BlocksRoute(2, 2) && controller.BlocksRoute(2, 3) &&
+                !controller.BlocksRoute(2, 5) && controller.Policy!.FirstDownloadRoute() == 4,
+                "Visible download navigation ignored blocked subpages");
+            Native.Check(!controller.BlocksRoute(3, 0) && !controller.BlocksRoute(4, 0) && !controller.BlocksRoute(5, 0) &&
+                controller.NormalizeSetupPage(2) == 2 && classic.NormalizeSetupPage(2) == 2, "Hidden entries blocked direct navigation");
+            controller.Policy![PackFeature.Switch] = PackAccess.Disabled;
+            string currentPath = Path.Combine(root, "versions", "current");
+            Native.Check(PackGuard.CanSelectInstance(currentPath, currentPath) &&
+                !PackGuard.CanSelectInstance(Path.Combine(root, "outside"), currentPath) &&
+                !PackGuard.CanSelectInstance(null, currentPath), "Switch lock allowed a new selection or rejected the current one");
+            controller.Policy[PackFeature.Switch] = PackAccess.Allow;
             CheckBackupDeletion(controller.Policy!);
             controller.Policy![PackFeature.Download] = PackAccess.Hidden;
+            CheckMissingLoaderActions(controller.Policy);
+            int target = 0;
+            var resources = new ResourcePageController<object, InstanceResourceEntryData, object>(2,
+                new() { GetSearch = () => "" },
+                new() { ModpackEnabled = () => true, UpdatesSupported = _ => true, Navigate = (kind, _, _) => target = kind },
+                null!) { Owner = new object() };
+            resources.DownloadNew();
+            Native.Check(target == 2, "Hidden navigation blocked a permitted resource download");
+            controller.Policy[PackFeature.ResourcePacks] = PackAccess.ReadOnly;
+            target = 0;
+            resources.DownloadNew();
+            Native.Check(target == 0, "Read-only resource opened download route");
+            controller.Policy[PackFeature.ResourcePacks] = PackAccess.Allow;
             Native.Check(!PackGuard.CanOfferInstall(true, true), "Disabled create shortcut still visible");
             controller.Policy[PackFeature.Create] = PackAccess.Allow;
             Native.Check(PackGuard.CanOfferInstall(true, false) && !PackGuard.CanOfferInstall(false, false) &&
@@ -211,7 +270,13 @@ internal static class ModpackPolicyChecks {
             Native.Check(controller.BlocksPage(2) && !controller.BlocksRoute(2, 0) &&
                 controller.BlocksRoute(2, 2) && !controller.BlocksRoute(2, 5) && controller.BlocksRoute(2, 99),
                 "Download tab visibility must not override individual install permissions");
+            controller.Policy[PackFeature.Arguments] = PackAccess.ReadOnly;
             foreach (string prefix in new[] { "Launch", "Version" }) {
+                foreach (string suffix in new[] { "ArgumentTitle", "ArgumentInfo", "ArgumentIndieV2", "ArgumentPriority",
+                    "ArgumentWindowWidth", "ArgumentWindowHeight", "ArgumentWindowType", "ArgumentVisible",
+                    "AdvanceGraphicCard", "AdvanceDisableLUA", "AdvanceAssetsV2", "AdvanceGame", "ServerEnter" })
+                    Native.Check(ModpackPolicy.Setting(prefix + suffix) == PackFeature.Arguments && PackGuard.ProtectsSetting(prefix + suffix),
+                        "Unprotected game option: " + prefix + suffix);
                 foreach (var (key, feature) in new[] { ("ArgumentRamType", PackFeature.Memory), ("RamType", PackFeature.Memory),
                     ("AdvanceGC", PackFeature.Jvm), ("AdvanceDisableJLW", PackFeature.Java) })
                     Native.Check(ModpackPolicy.Setting(prefix + key) == feature && PackGuard.ProtectsSetting(prefix + key),
@@ -224,7 +289,7 @@ internal static class ModpackPolicyChecks {
             controller.ConfirmUnlock(false);
             check = controller.Enabled;
             PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
-            Native.Check(!check && enabled && !controller.Enabled && !classic.Enabled && new Modern(new() { Setting = host.Setting }).Enabled && editor.IsEnabled,
+            Native.Check(!check && enabled && !controller.Enabled && !classic.Enabled && new Modern(new() { Session = new PackSession(), Setting = host.Setting }).Enabled && editor.IsEnabled,
                 "Temporary unlock was persisted");
             host.Message = _ => { prompts++; return 2; };
             Toggle(true);
@@ -257,9 +322,25 @@ internal static class ModpackPolicyChecks {
             Native.Check(controller.Policy is null && PackGuard.Locked(PackFeature.Loader) &&
                 PackGuard.Locked(PackFeature.Minecraft) && PackGuard.Locked(PackFeature.Create),
                 "Malformed policy lost the legacy restrictions");
+            string repaired = ModpackPolicy.PathIn(broken);
+            File.WriteAllText(repaired, policy.Serialize());
+            Native.Check(controller.Policy?.Locked(PackFeature.Memory) == true, "Repaired policy stayed unreadable");
+            var originalStamp = File.GetLastWriteTimeUtc(repaired);
+            policy[PackFeature.Memory] = PackAccess.Allow;
+            File.WriteAllText(repaired, policy.Serialize());
+            File.SetLastWriteTimeUtc(repaired, originalStamp);
+            Native.Check(!PackGuard.Locked(PackFeature.Memory), "Replaced policy stayed stale");
+            File.Delete(repaired);
+            Native.Check(controller.Policy is null, "Deleted policy stayed cached");
+            File.WriteAllText(repaired, policy.Serialize());
+            Native.Check(controller.Policy is not null, "Added policy stayed missing");
             controller.ConfirmUnlock(false);
             Native.Check(!PackGuard.Locked(PackFeature.Loader) && !PackGuard.Locked(PackFeature.Minecraft),
                 "Fallback restrictions survived explicit unlock");
-        } finally { PackGuard.ReadPolicy = previous; PackGuard.ModeEnabled = previousMode; }
+        } finally {
+            host.Session.TemporarilyUnlocked = false;
+            PackGuard.ReadPolicy = previous;
+            PackGuard.ModeEnabled = previousMode;
+        }
     }
 }

@@ -11,7 +11,8 @@ public partial class PageSetupModpack : GlassWorkspacePage
     private void ShowPolicy(bool unlock)
     {
         PackPolicySlot.Content = global::PCLCS.PackPolicyPanel.Restrictions(ModModpackMode.Policy,
-            () => PackPolicySlot.Content = null, unlock ? ModModpackMode.ConfirmUnlock : null);
+            () => PackPolicySlot.Content = null, unlock ? ModModpackMode.ConfirmUnlock : null,
+            () => ModMain.FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI));
         PackPolicySlot.Dispatcher.InvokeAsync(() => PackPolicySlot.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 

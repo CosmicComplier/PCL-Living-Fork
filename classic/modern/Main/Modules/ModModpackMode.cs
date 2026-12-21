@@ -51,7 +51,7 @@ namespace PCL
         private static global::PCLCS.ModpackModeHost<global::PCL.MyPageRight, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McInstance> CreateHost()
         {
             global::PCLCS.ModpackModeHost<global::PCL.MyPageRight, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McInstance> @init = new global::PCLCS.ModpackModeHost<global::PCL.MyPageRight, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McInstance>();
-            return (@init.Session = PCLCS.PackGuard.Session, @init.Routes = new global::PCLCS.ModpackModeRoutes()
+            return (@init.Routes = new global::PCLCS.ModpackModeRoutes()
             {
                 SetupLaunch = (global::System.Int32)global::PCL.FormMain.PageSubType.SetupLaunch,
                 SetupSystem = (global::System.Int32)global::PCL.FormMain.PageSubType.SetupSystem,
@@ -110,7 +110,7 @@ namespace PCL
         private static global::PCLCS.ModpackModeInstanceView InstanceView()
         {
             global::PCLCS.ModpackModeInstanceView @init = new global::PCLCS.ModpackModeInstanceView();
-            return (@init.Export = global::PCL.ModMain.FrmInstanceLeft?.ItemExport, @init.ModDownload = global::PCL.ModMain.FrmInstanceMod?.BtnManageDownload, @init.ModHintDownload = global::PCL.ModMain.FrmInstanceMod?.BtnHintDownload, @init.DisabledVersion = global::PCL.ModMain.FrmInstanceModDisabled?.BtnVersion, @init.RefreshOverview = new Action(() => global::PCL.ModMain.FrmInstanceOverall?.RefreshModpackVisibility()), @init.RefreshModify = new Action(() => global::PCL.ModMain.FrmDownloadModify?.RefreshModpackRestrictions()), @init.ModEmptyHint = new Action<global::System.String>(Text => global::PCL.ModMain.FrmInstanceMod.LabEmptyHint.Text = Text), @init.DisabledHint = new Action<global::System.String>(Text => global::PCL.ModMain.FrmInstanceModDisabled.LabModHint.Text = Text), @init.RefreshDisabledDownload = new Action(() => global::PCL.ModMain.FrmInstanceModDisabled.BtnDownload_Loaded()), @init.IsMmcContext = () => global::PCL.PageInstanceLeft.IsMmcNavigationContext, @init.RefreshInstanceSidebar = () => global::PCL.ModMain.FrmInstanceLeft?.SyncInstanceContext(), @init).@init;
+            return (@init.Export = global::PCL.ModMain.FrmInstanceLeft?.ItemExport, @init.ModDownload = global::PCL.ModMain.FrmInstanceMod?.BtnManageDownload, @init.ModHintDownload = global::PCL.ModMain.FrmInstanceMod?.BtnHintDownload, @init.RefreshOverview = new Action(() => global::PCL.ModMain.FrmInstanceOverall?.RefreshModpackVisibility()), @init.RefreshModify = new Action(() => global::PCL.ModMain.FrmDownloadModify?.RefreshModpackRestrictions()), @init.ModEmptyHint = new Action<global::System.String>(Text => global::PCL.ModMain.FrmInstanceMod.LabEmptyHint.Text = Text), @init.RefreshDisabledDownload = new Action(() => global::PCL.ModMain.FrmInstanceModDisabled?.BtnDownload_Loaded()), @init.IsMmcContext = () => global::PCL.PageInstanceLeft.IsMmcNavigationContext, @init.RefreshInstanceSidebar = () => global::PCL.ModMain.FrmInstanceLeft?.SyncInstanceContext(), @init).@init;
         }
 
         private static global::PCL.PageSetupModpack CompactSettings

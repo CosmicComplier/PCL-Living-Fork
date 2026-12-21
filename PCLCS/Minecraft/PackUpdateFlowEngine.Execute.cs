@@ -90,16 +90,14 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         bool loaderChanged = host.Version(instance).ModLoaderVersions.Count != package.Loaders.Count ||
             package.Loaders.Any(pair => !host.Version(instance).ModLoaderVersions.ContainsKey(pair.Key) || !Same(host.Version(instance).ModLoaderVersions[pair.Key], pair.Value));
         bool runtimeChanged = minecraftChanged || loaderChanged;
-        string? Refusal() {
-            var policy = PackGuard.ReadPolicy();
-            if (policy is null) return null;
+        HashSet<PackFeature> AffectedFeatures() {
             // Inspect the current choices on every check. Rebuilding the install manifest below
             // preserves local launch preferences and is not a replacement of the settings file.
             var paths = plan.Changes.Concat(plan.PreviewChanges)
                 .Where(change => change.ApplyAuthor || change.DisableAfterUpdate)
                 .SelectMany(change => new[] { change.Relative, change.LocalRelative, change.Incoming?.Relative, change.DisabledDestination })
                 .ToArray();
-            return policy.UpdateRefusal(online, minecraftChanged, loaderChanged, paths,
+            return ModpackPolicy.UpdateFeatures(minecraftChanged, loaderChanged, paths,
                 runtimeSettings: paths.Any(ModpackPolicy.ReplacesLaunchSettings));
         }
         Dictionary<string, string?> runtimeBefore = new(StringComparer.OrdinalIgnoreCase);
@@ -109,10 +107,12 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             (runtimeChanged ? "Minecraft 或加载器将更新；存档会保留，请确认新版本兼容。" : "");
         Done(PackUpdateStage.PrepareFiles);
         host.SetStage(task, PackUpdateStage.ConfirmPreview, PackUpdateStageState.AwaitingConfirmation, "等待玩家确认，尚未应用文件");
-        plan.PolicyPreviewOnly = PackGuard.ReadPolicy()?[online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate] == PackAccess.Preview;
-        if (Refusal() is { } notice) summary = notice + "\r\n" + summary;
+        var previewPolicy = PackGuard.ReadPolicy();
+        plan.PolicyPreviewOnly = previewPolicy?[online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate] == PackAccess.Preview;
+        if (previewPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } notice) summary = notice + "\r\n" + summary;
         if (host.Preview(summary, plan, () => host.Version(instance)) != 1 || plan.PolicyPreviewOnly) throw new OperationCanceledException();
-        if (Refusal() is { } reason) { host.HintRed(reason); throw new OperationCanceledException(); }
+        var confirmedPolicy = PackGuard.ReadPolicy();
+        if (confirmedPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } reason) { host.HintRed(reason); throw new OperationCanceledException(); }
         Done(PackUpdateStage.ConfirmPreview);
         Stage(PackUpdateStage.ValidateChoices);
         PackDependencyGraphResult dependencies = update.CheckDependencies(plan, token);
@@ -166,7 +166,18 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         update.ValidateChoices(plan, token);
         int operationCount = update.PlannedOperationCount(plan, token) + extras.Count + 1;
         bool applying = false;
-        if (Refusal() is { } changed) throw new IOException(changed);
+        // The choices are final. Cache only what the transaction touches, never the
+        // authorization decision. A late refusal must propagate into transaction rollback.
+        var affected = AffectedFeatures();
+        bool hadPolicy = previewPolicy is not null || confirmedPolicy is not null;
+        void ValidateCommitPolicy() {
+            var current = PackGuard.ReadPolicy();
+            if (current is null && hadPolicy && PackGuard.ModeEnabled())
+                throw new IOException("整合包限制配置已失效，已停止更新。请重新检查更新。");
+            hadPolicy |= current is not null;
+            if (current?.UpdateRefusal(online, affected) is { } changed) throw new IOException(changed);
+        }
+        ValidateCommitPolicy();
         string backup = update.Commit(plan, host.VersionFolder(instance), token, extras,
             index => {
                 // The first callback runs only after all original files and the
@@ -179,7 +190,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
                 host.SetProgress(task, 0.9 + 0.08 * Math.Min(1, Math.Max(0, value)));
                 host.SetStageProgress(task, applying ? PackUpdateStage.ApplyFiles : PackUpdateStage.BackupFiles,
                     applying ? (value - 0.45) / 0.55 : value / 0.45);
-            });
+            }, validatePolicy: ValidateCommitPolicy);
         Done(PackUpdateStage.ApplyFiles);
         host.SetProgress(task, 0.98); host.SetOutput(task, backup);
         Stage(PackUpdateStage.RefreshInstance);

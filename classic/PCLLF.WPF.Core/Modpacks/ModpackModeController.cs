@@ -84,12 +84,7 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance>
             view.ModEmptyHint!(Policy?.Locked(PackFeature.Mods) == true ? "作者已将模组设为只读。可在设置 → 启动器解除限制。" : HideModDownload ? "你可以从本地文件安装 Mod，或打开 Mod 文件夹。" :
                 "你可以下载新的 Mod，或者从已经下载好的文件安装 Mod。\n如果你已经安装了 Mod，可能是版本隔离设置有误，请在设置中调整版本隔离选项。");
         }
-        if (view.DisabledVersion is not null) {
-            view.DisabledVersion.Visibility = hidden;
-            view.DisabledHint!(HideModDownload ? "该版本未安装可用的 Mod 加载器，可以在「修改」页检查。修改组件可能影响整合包运行。" :
-                "你需要先安装 Forge、Fabric 等 Mod 加载器才能使用 Mod，请在下载页面安装这些版本。\n如果你已经安装过了 Mod 加载器，那么你很可能选择了错误的版本，请点击版本选择按钮切换版本。");
-            view.RefreshDisabledDownload();
-        }
+        view.RefreshDisabledDownload?.Invoke();
         view.RefreshInstanceSidebar?.Invoke();
     }
     public void HideButtonColumn(FrameworkElement button) {

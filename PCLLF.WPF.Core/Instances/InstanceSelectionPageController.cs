@@ -127,7 +127,7 @@ public sealed class InstanceSelectionPageController<TInstance, TState, TCard, TN
     }
     public static void ItemClick(FrameworkElement row, InstanceSelectionPageHost<TInstance, TCard> host) {
         TInstance instance = (TInstance)row.Tag;
-        if (PackGuard.Locked(PackFeature.Switch)) { host.Hint(PackGuard.Reason(PackFeature.Switch), SelectionPageHint.Red); return; }
+        if (!PackGuard.CanSelectInstance(host.SelectedInstance()?.PathVersion, instance.PathVersion)) { host.Hint(PackGuard.Reason(PackFeature.Switch), SelectionPageHint.Red); return; }
         if (!host.AllowsInstance(instance.PathVersion)) return;
         if (host.BlocksNavigation(instance)) { host.Hint("该版本正在被修改，请稍后再选择！", SelectionPageHint.Red); return; }
         if (host.NewInstance(instance.PathVersion).Check()) { host.SetSelectedInstance(instance); host.PageBack(); }
