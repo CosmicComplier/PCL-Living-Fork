@@ -175,12 +175,12 @@ internal static class ModpackPolicyChecks {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, policy.Serialize());
         bool marker = true, enabled = true;
-        int answer = 1;
+        int prompts = 0;
         var host = new ModpackModeHost<object, string, object> {
             Routes = new ModpackModeRoutes { Download = 2, Other = 3, Link = 4, Favorites = 5, InstanceExport = 8, InstanceOverall = 9 },
             Setting = key => key == Modern.ExportMarkerKey ? marker : enabled,
             SetSetting = (_, value) => enabled = value, BaseFolder = () => root,
-            MainWindow = () => null, Message = _ => answer,
+            MainWindow = () => null, Message = _ => 1,
             RunInUi = _ => { }, Instance = () => new ModpackModeInstanceView()
         };
         var controller = new Modern(host);
@@ -204,7 +204,10 @@ internal static class ModpackPolicyChecks {
             PackGuard.ModeEnabled = () => controller.Enabled;
             CheckBackupDeletion(controller.Policy!);
             controller.Policy![PackFeature.Download] = PackAccess.Hidden;
+            Native.Check(!PackGuard.CanOfferInstall(true, true), "Disabled create shortcut still visible");
             controller.Policy[PackFeature.Create] = PackAccess.Allow;
+            Native.Check(PackGuard.CanOfferInstall(true, false) && !PackGuard.CanOfferInstall(false, false) &&
+                PackGuard.CanOfferInstall(false, true), "Navigation preference overrode install permissions");
             Native.Check(controller.BlocksPage(2) && !controller.BlocksRoute(2, 0) &&
                 controller.BlocksRoute(2, 2) && !controller.BlocksRoute(2, 5) && controller.BlocksRoute(2, 99),
                 "Download tab visibility must not override individual install permissions");
@@ -223,16 +226,21 @@ internal static class ModpackPolicyChecks {
             PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
             Native.Check(!check && enabled && !controller.Enabled && !classic.Enabled && new Modern(new() { Setting = host.Setting }).Enabled && editor.IsEnabled,
                 "Temporary unlock was persisted");
-            answer = 2;
+            host.Message = _ => { prompts++; return 2; };
             Toggle(true);
-            Native.Check(!check && !controller.Enabled && !classic.Enabled && enabled && host.Session.TemporarilyUnlocked,
+            Native.Check(prompts == 1 && !check && !controller.Enabled && !classic.Enabled && enabled && host.Session.TemporarilyUnlocked,
                 "Canceling re-enable changed temporary unlock");
-            answer = 1;
+            host.Message = _ => 1;
             Toggle(true);
             Native.Check(check && controller.Enabled && classic.Enabled, "Cannot restore temporary unlock");
             controller.ConfirmUnlock(true);
             check = controller.Enabled;
             Native.Check(!enabled && !new Modern(host).Enabled && !classic.Enabled, "Persistent unlock lost");
+            host.Message = _ => { prompts++; return 2; };
+            Toggle(true);
+            Native.Check(prompts == 2 && !check && !enabled && !controller.Enabled && !classic.Enabled,
+                "Canceling re-enable changed remembered unlock");
+            host.Message = _ => 1;
             Toggle(true);
             Native.Check(enabled && controller.Enabled && classic.Enabled, "Cannot restore remembered unlock");
             marker = false;

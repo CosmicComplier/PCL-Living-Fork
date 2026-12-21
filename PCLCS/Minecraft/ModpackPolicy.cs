@@ -176,6 +176,10 @@ public static class PackGuard {
     // Shared by the two WPF assemblies during a live shell switch. Never serialized.
     public static PackSession Session { get; } = new();
     public static Func<ModpackPolicy?> ReadPolicy { get; set; } = () => null;
+    // Outside a pack keep the launcher's usual visibility preference. In a configured
+    // pack only the Create rule controls installation shortcuts, even if the tab is hidden.
+    public static bool CanOfferInstall(bool packMode, bool normallyVisible) =>
+        packMode ? ReadPolicy()?.Locked(PackFeature.Create) == false : normallyVisible;
     public static bool ProtectsSetting(string? key) => ModpackPolicy.Setting(key) is { } feature && Locked(feature);
     public static Func<bool> ModeEnabled { get; set; } = () => false;
     public static bool Locked(PackFeature feature) => ReadPolicy()?.Locked(feature) ??
