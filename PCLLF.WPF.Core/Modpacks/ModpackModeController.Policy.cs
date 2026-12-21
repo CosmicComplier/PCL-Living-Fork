@@ -88,6 +88,7 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
                 if (host.Setting(SettingKey)) OnChanged(true);
                 else host.SetSetting(SettingKey, true);
             }
+            PackGuard.CancelRestrictedWriters();
         }
         writeChecked(Enabled);
     }

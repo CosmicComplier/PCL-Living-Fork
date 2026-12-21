@@ -59,6 +59,14 @@ public class PackUpdateChangeData<TFile> where TFile : PackUpdateFileData {
     public bool PersonalComponentMatched;
     public bool PreviewOnly, DisableAfterUpdate, PreviewAuthorRepair;
     public string? DisabledDestination;
+    public IEnumerable<string?> AffectedPaths() {
+        if (!ApplyAuthor && !DisableAfterUpdate) yield break;
+        yield return Relative;
+        yield return LocalRelative;
+        yield return Incoming?.Relative;
+        yield return DisabledDestination;
+        yield return DestinationRelative;
+    }
     public string? Reason;
     public PackUpdateOwnership Ownership;
     public bool DisplayOnly, AllowAuthor = true;

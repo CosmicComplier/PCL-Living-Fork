@@ -122,6 +122,7 @@ public sealed partial class MmcInstancePackageUpdateBackend<TNetFile> where TNet
                         .Concat(preview.SourceCopies.Select(value => new MmcHistoryFile(value.TargetRelativePath, value.Sha256, value.SizeBytes)))
                         .GroupBy(value => value.RelativePath, StringComparer.OrdinalIgnoreCase).Select(group => group.First()), token);
                     _ = MmcInstancePackageOwnership.Read(currentPaths, bound.Definition);
+                    request.BeforeCommitDecision?.Invoke();
                 }
             });
             return result.Outcome == MmcTransactionOutcome.Committed ? new(MmcInstanceBackendStatus.Succeeded, bound.Definition, bound.Plan, undo, backups) :

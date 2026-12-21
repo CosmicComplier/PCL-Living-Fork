@@ -138,14 +138,19 @@ internal static class MmcComponentEditorUi {
                 var preview = result.Preview;
                 task.Name = preview.Differences.Any(value => value.Field == "minecraft") ? "备份存档并修改 MMC 组件" : "修改 MMC 组件";
                 var feature = choice.Edit.Uid == "net.minecraft" ? PCLCS.PackFeature.Minecraft : PCLCS.PackFeature.Loader;
-                if (ModModpackMode.Locked(feature)) throw new IOException(PCLCS.PackGuard.Reason(feature));
+                void ValidatePolicy() {
+                    if (ModModpackMode.Locked(feature)) throw new IOException(PCLCS.PackGuard.Reason(feature));
+                }
+                ValidatePolicy();
                 task.Output = backend.CommitAsync(new(preview, preview.CandidateSha256) {
                     BeforeTransaction = () => {
+                        ValidatePolicy();
                         VerifyInputs(frozen.Inputs, token);
                         if (frozen.JavaImage is not null) VerifyInputs([frozen.JavaImage], token);
                     },
                     TransactionCheckpoint = (phase, index) => {
                         services.TransactionObserved?.Invoke(phase, index);
+                        if (phase == MmcTransactionCheckpoint.BeforeMutation) ValidatePolicy();
                     },
                     BeforeCommitDecision = () => {
                         // The backend has finished its final world/source scan.
@@ -153,6 +158,7 @@ internal static class MmcComponentEditorUi {
                         services.DecisionReady?.Invoke();
                         VerifyInputs(frozen.Inputs, token);
                         if (frozen.JavaImage is not null) VerifyInputs([frozen.JavaImage], token);
+                        ValidatePolicy();
                         fence.EnterDecision(token);
                     }
                 }, token).GetAwaiter().GetResult();

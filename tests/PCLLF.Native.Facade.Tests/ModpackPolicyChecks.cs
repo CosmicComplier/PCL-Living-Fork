@@ -137,6 +137,23 @@ internal static class ModpackPolicyChecks {
         policy[PackFeature.Switch] = switchRule;
     }
 
+    private static void CheckReadOnlyRename(ModpackPolicy policy) {
+        int prompts = 0, denials = 0;
+        var page = new ResourcePageController<object, InstanceResourceEntryData, object>(2, new(), new() {
+            IsLocked = _ => false, HasRunningGame = () => false, ModpackEnabled = () => true,
+            Hint = (_, _) => denials++,
+            Input = (_, _, _, _, _) => { prompts++; policy[PackFeature.ResourcePacks] = PackAccess.ReadOnly; return "new.zip"; }
+        }, null!) { Owner = new object(), CurrentRoot = "resourcepacks" };
+        var entry = new InstanceResourceEntryData { Name = "old.zip" };
+        policy[PackFeature.ResourcePacks] = PackAccess.ReadOnly;
+        Native.Call(page.GetType(), "RenameEntry", page, entry);
+        Native.Check(prompts == 0 && denials == 1 && !page.Busy, "Read-only rename opened the prompt");
+        policy[PackFeature.ResourcePacks] = PackAccess.Allow;
+        Native.Call(page.GetType(), "RenameEntry", page, entry);
+        Native.Check(prompts == 1 && denials == 2 && !page.Busy, "Rename ignored permissions restored inside the prompt");
+        policy[PackFeature.ResourcePacks] = PackAccess.Allow;
+    }
+
     private static void CheckBackupDeletion(ModpackPolicy policy) {
         static ResourcePageButton Control() => new(new Button(), () => "", _ => { });
         var view = new ResourcePageView<object, InstanceResourceEntryData, object> {
@@ -198,6 +215,14 @@ internal static class ModpackPolicyChecks {
             !ModpackPolicy.ReplacesLaunchSettings("config/example.json") &&
             policy.UpdateRefusal(true, false, false, launchFiles, launchFiles.Any(ModpackPolicy.ReplacesLaunchSettings)) is not null,
             "Settings-only changes escaped protection");
+        var disabled = new PackUpdateChangeData<PackUpdateFileData> {
+            Relative = "config/example", LocalRelative = "mods/a.jar", DisableAfterUpdate = true, AllowAuthor = false,
+            DisabledDestination = "mods/a.jar.disabled"
+        };
+        Native.Check(!disabled.ApplyAuthor && disabled.AffectedPaths().Contains(disabled.DisabledDestination) &&
+            policy.UpdateRefusal(true, false, false, disabled.AffectedPaths()) is not null, "Disable-only update escaped Mod protection");
+        disabled.LocalRelative = "config/other";
+        Native.Check(policy.UpdateRefusal(true, false, false, disabled.AffectedPaths()) is not null, "Disabled destination was ignored");
         policy.UpdateProtected = true;
         Native.Check(Reason(true, "mods/a.jar") is null && Reason(false, "mods/a.jar") is not null &&
                      policy.Locked(PackFeature.Mods), "Update permission escaped its scope");
@@ -249,6 +274,7 @@ internal static class ModpackPolicyChecks {
                 !PackGuard.CanSelectInstance(null, currentPath), "Switch lock allowed a new selection or rejected the current one");
             controller.Policy[PackFeature.Switch] = PackAccess.Allow;
             CheckBackupDeletion(controller.Policy!);
+            CheckReadOnlyRename(controller.Policy!);
             controller.Policy![PackFeature.Download] = PackAccess.Hidden;
             CheckMissingLoaderActions(controller.Policy);
             int target = 0;
@@ -286,18 +312,28 @@ internal static class ModpackPolicyChecks {
             var editor = new System.Windows.Controls.TextBox();
             PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
             Native.Check(!editor.IsEnabled && PackGuard.ProtectsSetting("LaunchRamType") && !PackGuard.ProtectsSetting("LoginType"), "Settings mapping");
+            controller.Policy[PackFeature.Create] = PackAccess.Disabled;
             controller.ConfirmUnlock(false);
             check = controller.Enabled;
             PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
             Native.Check(!check && enabled && !controller.Enabled && !classic.Enabled && new Modern(new() { Session = new PackSession(), Setting = host.Setting }).Enabled && editor.IsEnabled,
                 "Temporary unlock was persisted");
+            bool modsCanceled = false, allowedCanceled = false, completedCanceled = false;
+            using var creation = new CancellationTokenSource();
+            using var installWriter = PackGuard.TrackWriter(PackFeature.Create, creation.Cancel);
+            using var modWriter = PackGuard.TrackWriter(PackFeature.Mods, () => modsCanceled = true);
+            using var allowedWriter = PackGuard.TrackWriter(PackFeature.ResourcePacks, () => allowedCanceled = true);
+            PackGuard.TrackWriter(PackFeature.Mods, () => completedCanceled = true).Dispose();
             host.Message = _ => { prompts++; return 2; };
             Toggle(true);
+            Native.Check(!modsCanceled && !allowedCanceled, "Canceling the prompt canceled active work");
             Native.Check(prompts == 1 && !check && !controller.Enabled && !classic.Enabled && enabled && host.Session.TemporarilyUnlocked,
                 "Canceling re-enable changed temporary unlock");
             host.Message = _ => 1;
             Toggle(true);
+            Native.Check(creation.IsCancellationRequested, "Install continued after restoring the create restriction");
             Native.Check(check && controller.Enabled && classic.Enabled, "Cannot restore temporary unlock");
+            Native.Check(modsCanceled && !allowedCanceled && !completedCanceled, "Only active restricted operations should be canceled");
             controller.ConfirmUnlock(true);
             check = controller.Enabled;
             Native.Check(!enabled && !new Modern(host).Enabled && !classic.Enabled, "Persistent unlock lost");

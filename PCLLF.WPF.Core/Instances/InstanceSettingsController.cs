@@ -150,7 +150,8 @@ public sealed class InstanceSettingsController<TInstance,TState,TCard,TItem,TBut
         TInstance owner = host.Instance();
         var ownerStamp = owner.Config.ContextStamp;
         if (host.JavaRefresh().Running) { view.JavaSearch.IsEnabled=false; view.JavaSelect.IsEnabled=false; view.JavaLabel.Text="搜索中 …"; return; }
-        view.JavaSearch.IsEnabled=true; view.JavaSelect.IsEnabled=!PackGuard.Locked(PackFeature.Java);
+        bool editable = !PackGuard.Locked(PackFeature.Java);
+        view.JavaSearch.IsEnabled=editable; view.JavaSelect.IsEnabled=editable;
         Java? selected=Configs.JavaForced.Get(owner.Config);
         view.JavaLabel.ToolTip = selected?.JavaExePath;
         view.JavaLabel.Text=!Configs.JavaList.Get()!.Any() ? "未找到 Java，点击以导入已有的 Java" : selected is null ? "点击选择 Java …" : selected.ToString();
@@ -176,14 +177,16 @@ public sealed class InstanceSettingsController<TInstance,TState,TCard,TItem,TBut
                     UpdateJavaList(); view.JavaSelect.IsDropDownOpen=false;
                 }); view.JavaSelect.Items.Add(item);
                 bool official=PathUtils.IsParentOf($@"{Paths.AppData}.minecraft\runtime\",entry.Folder);
-                TButton delete=view.CreateJavaButton(false); delete.IsEnabled=!official; delete.ToolTip=delete.IsEnabled ? "从列表中移除" : "无法移除官方 Java"; view.OnButtonClick(delete,()=>host.RemoveJava(entry)); ToolTipService.SetShowOnDisabled(delete,true);
+                TButton delete=view.CreateJavaButton(false); delete.IsEnabled=editable && !official;
+                delete.ToolTip=!editable ? PackGuard.Reason(PackFeature.Java) : official ? "无法移除官方 Java" : "从列表中移除";
+                view.OnButtonClick(delete,()=> { if (!official && !PackGuard.Locked(PackFeature.Java)) host.RemoveJava(entry); }); ToolTipService.SetShowOnDisabled(delete,true);
                 TButton open=view.CreateJavaButton(true); open.ToolTip="打开文件夹"; view.OnButtonClick(open,()=>host.Explorer(entry.JavaExePath)); view.SetButtons(item,new List<TButton>{delete,open});
             }
             TItem import=view.CreateJavaItem(null," 导入电脑中已有的 Java…"); import.MouseLeftButtonUp+=(_,e)=>e.Handled=true;
-            view.OnJavaClick(import, host.ImportJava); view.JavaSelect.Items.Add(import);
+            view.OnJavaClick(import, () => { if (!PackGuard.Locked(PackFeature.Java)) host.ImportJava(); }); view.JavaSelect.Items.Add(import);
         } catch (Exception ex) { host.Error(ex,"更新 Java 下拉框失败"); }
     }
-    public void SearchJava() => host.SearchJava();
+    public void SearchJava() { if (!PackGuard.Locked(PackFeature.Java)) host.SearchJava(); }
     public void IsolationChanged(ComboBox sender,SelectionChangedEventArgs e) {
         if (host.Animation()!=0 || isReverting) return;
         var capability = MmcInstanceCapabilities.LegacyOperation(host.Instance().PathVersion,"切换版本隔离");

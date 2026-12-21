@@ -94,8 +94,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             // Inspect the current choices on every check. Rebuilding the install manifest below
             // preserves local launch preferences and is not a replacement of the settings file.
             var paths = plan.Changes.Concat(plan.PreviewChanges)
-                .Where(change => change.ApplyAuthor || change.DisableAfterUpdate)
-                .SelectMany(change => new[] { change.Relative, change.LocalRelative, change.Incoming?.Relative, change.DisabledDestination })
+                .SelectMany(change => change.AffectedPaths())
                 .ToArray();
             return ModpackPolicy.UpdateFeatures(minecraftChanged, loaderChanged, paths,
                 runtimeSettings: paths.Any(ModpackPolicy.ReplacesLaunchSettings));

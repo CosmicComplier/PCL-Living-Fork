@@ -114,12 +114,20 @@ internal static partial class MmcPackageUpdateUi {
                     if (!preview.Errors.IsEmpty || preview.RequiresChoices)
                         throw new IOException("所选更新内容仍有未解决的选择或依赖错误，请重新预览。\n" + string.Join("\n", preview.Errors));
                     task.Name = preview.ChangesMinecraftVersion ? "备份存档并更新 MMC 环境" : "更新 MMC 整合包";
-                    string refusal = Refusal(preview, online);
-                    if (refusal is not null) throw new IOException(refusal);
+                    var refusal = preview.CreatePolicyCheck(online);
+                    void ValidatePolicy() {
+                        if (refusal() is { } reason) throw new IOException(reason);
+                    }
+                    ValidatePolicy();
                     var result = backend.CommitAsync(new(preview, preview.PreviewSha256) {
+                        BeforeTransaction = ValidatePolicy,
                         TransactionCheckpoint = (phase, index) => {
                             services.TransactionObserved?.Invoke(phase, index);
-                            if (phase == MmcTransactionCheckpoint.BeforeDecision) fence.EnterDecision(token);
+                            if (phase == MmcTransactionCheckpoint.BeforeMutation) ValidatePolicy();
+                        },
+                        BeforeCommitDecision = () => {
+                            ValidatePolicy();
+                            fence.EnterDecision(token);
                         }
                     }, token).GetAwaiter().GetResult(); task.Output = result;
                     if (result.Status == MmcInstanceBackendStatus.Cancelled) throw new OperationCanceledException(token);
@@ -193,14 +201,9 @@ internal static partial class MmcPackageUpdateUi {
         return ModMain.MyMsgBoxConfirmContent("选择个人修改、组件覆盖和禁用状态。下一步会重新核对这些选择。", "选择 MMC 更新内容", "重新计算预览", () => view, IsWarn: false) == 1
             ? view.ReadChoices() : null;
     }
-    private static string Refusal(MmcInstancePackageUpdatePreview preview, bool online) =>
-        ModModpackMode.Policy?.UpdateRefusal(online, preview.ChangesMinecraftVersion,
-            preview.Components.Any(c => c.Uid != "net.minecraft" && (c.Before != c.AuthorAfter || c.Removed)),
-            preview.Files.Where(f => f.ApplyAuthor).SelectMany(f => new[] { f.RelativePath, f.LocalRelative }),
-            !preview.RuntimeChanges.IsEmpty);
     private static int Confirm(MmcInstancePackageUpdatePreview preview, bool online) {
         var view = new MmcPackageUpdatePreviewView(preview, editable: false);
-        if (Refusal(preview, online) is { } reason) {
+        if (preview.CreatePolicyCheck(online)() is { } reason) {
             view.SetCanConfirm(true);
             ModMain.MyMsgBoxConfirmContent(reason, "整合包更新预览", "关闭预览", () => view, IsWarn: false);
             return 2;

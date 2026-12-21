@@ -214,6 +214,32 @@ public static class PackGuard {
         (ModeEnabled() && feature is PackFeature.Download or PackFeature.Other or PackFeature.Link or
             PackFeature.Favorites or PackFeature.Personalization or PackFeature.Create or PackFeature.Import or
             PackFeature.Delete or PackFeature.Minecraft or PackFeature.Loader);
+    // Only active writers subscribe. A session unlock may end while their worker is queued.
+    private sealed class Writer : IDisposable {
+        internal readonly PackFeature Feature;
+        internal readonly Action Cancel;
+        internal Writer(PackFeature feature, Action cancel) { Feature = feature; Cancel = cancel; }
+        public void Dispose() { lock (writers) writers.Remove(this); }
+    }
+    private static readonly HashSet<Writer> writers = new();
+    public static IDisposable TrackWriter(PackFeature feature, Action cancel) {
+        var writer = new Writer(feature, cancel);
+        lock (writers) writers.Add(writer);
+        try {
+            if (Locked(feature)) throw new OperationCanceledException(Reason(feature));
+            return writer;
+        } catch { writer.Dispose(); throw; }
+    }
+    public static void CancelRestrictedWriters() {
+        Writer[] active;
+        lock (writers) active = writers.ToArray();
+        foreach (var writer in active) {
+            if (!Locked(writer.Feature)) continue;
+            try { writer.Cancel(); }
+            catch (ObjectDisposedException) { } // A worker may finish after the snapshot.
+            catch (Exception error) { MeloongCore.Logger.Warn(error, "取消受整合包限制的操作失败"); }
+        }
+    }
     public static string Reason(PackFeature feature) =>
         "整合包作者已限制「" + ModpackPolicy.Rules.First(x => x.Feature == feature).Title + "」。请先在 设置 → 启动器 解除限制。";
 }

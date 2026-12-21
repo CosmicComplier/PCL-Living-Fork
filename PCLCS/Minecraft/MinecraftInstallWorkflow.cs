@@ -10,7 +10,12 @@ namespace PCLCS;
 
 public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance, TState, TCard, TOptiFine, TForgeLike, TForge, TNeo, TLite, TLib, TResource, TRequest> {
     public bool McInstallStart(TRequest request) {
-        try { TLoader loader = Combo<string>(request.NewInstanceName + " 安装", McInstallLoadersGet(request)); Begin(loader, request.InstanceFolder, true); return true; }
+        if (PackGuard.Locked(PackFeature.Create)) { Hint(PackGuard.Reason(PackFeature.Create), 1); return false; }
+        try {
+            TLoader loader = Combo<string>(request.NewInstanceName + " 安装", McInstallLoadersGet(request));
+            Begin(loader, request.InstanceFolder, installState: true);
+            return true;
+        }
         catch (Exception error) { Logger.Error(error, "开始合并安装失败"); return false; }
     }
     public bool McModificationStart(TRequest request, TInstance instance) {

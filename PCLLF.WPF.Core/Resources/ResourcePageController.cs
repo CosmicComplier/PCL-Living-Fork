@@ -403,12 +403,18 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         return true;
     }
     private bool ConfirmImport() => PackGuard.ReadPolicy() is not null || !Host.ModpackEnabled() || Host.Message("更改整合包的本地资源可能影响整合包运行。是否继续导入？", "整合包资源管理", "继续", "取消", true) == 1;
-    private void RunOperation(string name, Action<CancellationToken> work) {
+    private void RunOperation(string name, Action<CancellationToken> work, bool exporting = false) {
         CancelWorldRefresh();
         CancelOnline(); Busy = true; Operation = new CancellationTokenSource(); CancellationToken token = Operation.Token; TInstance? target = Owner;
         SetStatus("正在" + name + "……"); UpdateButtons();
         Thread worker = new(() => {
-            Exception? failure = null; try { work(token); } catch (Exception error) { failure = error; }
+            Exception? failure = null;
+            try {
+                using var writer = !exporting && ModpackPolicy.Resource(Kind) is { } feature
+                    ? PackGuard.TrackWriter(feature, Operation.Cancel) : null;
+                token.ThrowIfCancellationRequested();
+                work(token);
+            } catch (Exception error) { failure = error; }
             Host.Dispatch(() => {
                 Busy = false; Operation!.Dispose(); Operation = null; UpdateButtons();
                 if (failure is null) {
@@ -451,13 +457,14 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         if (items.Count == 1) {
             TEntry entry = items[0]; string extension = entry.IsDirectory ? "zip" : Path.GetExtension(entry.Name!).TrimStart('.');
             string? destination = Host.SaveFile("导出" + Title, entry.IsDirectory ? entry.Name + ".zip" : entry.Name!, extension);
-            if (string.IsNullOrEmpty(destination)) return; RunOperation("导出资源", token => Transactions.Export(root, entry, destination!, token));
-        } else { string? folder = Host.SelectFolder("选择批量导出的目标文件夹", false).FirstOrDefault(); if (string.IsNullOrWhiteSpace(folder)) return; RunOperation("批量导出资源", token => Transactions.ExportMany(root, items, folder!, token)); }
+            if (string.IsNullOrEmpty(destination)) return; RunOperation("导出资源", token => Transactions.Export(root, entry, destination!, token), exporting: true);
+        } else { string? folder = Host.SelectFolder("选择批量导出的目标文件夹", false).FirstOrDefault(); if (string.IsNullOrWhiteSpace(folder)) return; RunOperation("批量导出资源", token => Transactions.ExportMany(root, items, folder!, token), exporting: true); }
     }
     private void RenameEntry(TEntry entry) {
         if (!CanChange()) return; string root = CurrentRoot!;
         string? name = Host.Input("重命名资源", (Kind == 0 ? "只修改存档文件夹名称，不修改游戏内的世界名称。" : "请输入新的文件或文件夹名称。") + (Host.ModpackEnabled() ? NewLine + "更改整合包资源可能影响运行，请确认后继续。" : ""), entry.Name!, null, true);
-        if (string.IsNullOrWhiteSpace(name) || name == entry.Name) return; RunOperation("重命名资源", token => Transactions.Rename(root, entry, name!));
+        if (string.IsNullOrWhiteSpace(name) || name == entry.Name || !CanChange()) return;
+        RunOperation("重命名资源", token => Transactions.Rename(root, entry, name!, token));
     }
     public void DeleteSelected() {
         var ids = SelectedBackupIds();
