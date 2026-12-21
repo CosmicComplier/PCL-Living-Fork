@@ -1,0 +1,45 @@
+name: PR 156 modpack regression tests
+on:
+  push:
+    branches: [codex/pr156-checks-4b5c2974]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 4b5c29749eae2aad3fc800fb5320e307d55ad536
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the PR test host with both workbenches
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD) -ne '4b5c29749eae2aad3fc800fb5320e307d55ad536') { throw 'Wrong PR revision' }
+          dotnet build tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj -c Debug -m:1 -clp:ErrorsOnly --disable-build-servers
+      - name: Run isolated test groups
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $env:PCLLF_MMC_TEST_JAVA8 = Join-Path $env:JAVA_HOME_8_X64 'bin\java.exe'
+          $env:PCLLF_MMC_TEST_JAVA21 = Join-Path $env:JAVA_HOME_21_X64 'bin\java.exe'
+          $env:TEMP = (New-Item -ItemType Directory -Path 'C:\pt156' -Force).FullName
+          $env:TMP = $env:TEMP
+          $groups = 'modpack-policy','modpack-mode','resource-updates','mmc-history-ui','mmc-package-update-policy-change','mmc-component-policy-change','backup-resources','environment-history','instance-clone','modpack-update','favorite-batch','world-backup-global','map-install-recycle'
+          $failures = @()
+          foreach ($group in $groups) {
+            Write-Host "::group::$group"
+            dotnet run --project tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj -c Debug --no-build -- --groups $group
+            $rc = $LASTEXITCODE
+            Write-Host '::endgroup::'
+            if ($rc -ne 0) { $failures += $group; Write-Host "::error::Failed $group ($rc)" }
+            "- $group exit $rc" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+          if ($failures.Count) { throw "Failed $failures" }
+
