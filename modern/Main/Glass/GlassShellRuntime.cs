@@ -441,11 +441,14 @@ internal sealed class GlassShellRuntime : IDisposable {
     private void OnNavigationRequested(int page) {
         VerifyUsable();
         if (page is not (0 or 1 or 10 or 2 or 3 or 4)) return;
-        if ((FormMain.PageType)page == FormMain.PageType.Download && ModModpackMode.Policy is { } policy) {
+        var target = (FormMain.PageType)page;
+        var subPage = target == FormMain.PageType.Download ? _owner.GlassDownloadsSubPage : FormMain.PageSubType.Default;
+        if (target == FormMain.PageType.Download && ModModpackMode.Policy is { } policy && !policy.AllowsDownload((int)subPage)) {
             int route = policy.FirstDownloadRoute();
             if (route < 0) return;
-            _owner.PageChange(FormMain.PageType.Download, (FormMain.PageSubType)route);
-        } else _owner.PageChange((FormMain.PageType)page);
+            subPage = (FormMain.PageSubType)route;
+        }
+        _owner.PageChange(target, subPage);
         _requestWorkspaceRefresh();
     }
     private void OnDependencyCheckChanged(bool value) => SetLaunchSetting("LaunchModDependencyCheck", value);
