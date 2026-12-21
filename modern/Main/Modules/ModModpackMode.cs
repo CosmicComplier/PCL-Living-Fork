@@ -107,10 +107,13 @@ namespace PCL
                 return global::PCL.ModModpackMode.Service.CanEnable;
             }
         }
-        static ModModpackMode() => global::PCLCS.PackGuard.ReadPolicy = () => Service.Policy;
+        static ModModpackMode() {
+            global::PCLCS.PackGuard.ReadPolicy = () => Service.Policy;
+            global::PCLCS.PackGuard.ModeEnabled = () => Service.Enabled;
+        }
         internal static global::PCLCS.ModpackPolicy Policy => Service.Policy;
         internal static void ConfirmUnlock(bool remember) => Service.ConfirmUnlock(remember);
-        internal static bool Locked(global::PCLCS.PackFeature feature) => Policy?.Locked(feature) == true;
+        internal static bool Locked(global::PCLCS.PackFeature feature) => global::PCLCS.PackGuard.Locked(feature);
         internal static bool Enabled
         {
             get
@@ -127,6 +130,8 @@ namespace PCL
             if (Page is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava) return Page;
             return ((global::PCL.FormMain.PageSubType)(global::PCL.ModModpackMode.Service.NormalizeSetupPage((global::System.Int32)Page)));
         }
+        internal static bool BlocksRoute(FormMain.PageType page, int subPage) => Service.BlocksRoute((int)page, subPage);
+
         internal static global::System.Boolean BlocksPage(global::PCL.FormMain.PageType Page)
         {
             return global::PCL.ModModpackMode.Service.BlocksPage((global::System.Int32)Page);

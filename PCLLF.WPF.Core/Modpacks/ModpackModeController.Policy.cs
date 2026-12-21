@@ -29,7 +29,7 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
         }
     }
     private bool Restricted(PackFeature feature) => Enabled && (Policy?.Locked(feature) ?? true);
-    private bool HideModDownload => Restricted(PackFeature.Download) || Restricted(PackFeature.Mods);
+    private bool HideModDownload => Restricted(PackFeature.Mods);
 
     public int NormalizeSetupPage(int page) {
         var routes = host.Routes;
@@ -43,6 +43,22 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
         page == host.Routes.Other && Restricted(PackFeature.Other) ||
         page == host.Routes.Link && Restricted(PackFeature.Link) ||
         page == host.Routes.Favorites && Restricted(PackFeature.Favorites);
+
+    // Both shells persist the same download page IDs. Hiding the navigation tab does
+    // not remove context actions for individually allowed installs.
+    public bool BlocksRoute(int page, int subPage) {
+        if (!BlocksPage(page)) return false;
+        if (page != host.Routes.Download || Policy is not { } policy) return true;
+        return subPage switch {
+            0 => policy.Locked(PackFeature.Create),
+            2 => policy.Locked(PackFeature.Mods),
+            3 => policy.Locked(PackFeature.Import),
+            4 or 7 => policy.Locked(PackFeature.Maps),
+            5 => policy.Locked(PackFeature.ResourcePacks),
+            6 => policy.Locked(PackFeature.Shaders),
+            _ => true
+        };
+    }
 
     public void ConfirmUnlock(bool remember) {
         if (!Enabled) return;

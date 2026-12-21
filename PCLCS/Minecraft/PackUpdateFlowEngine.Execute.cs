@@ -90,9 +90,18 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         bool loaderChanged = host.Version(instance).ModLoaderVersions.Count != package.Loaders.Count ||
             package.Loaders.Any(pair => !host.Version(instance).ModLoaderVersions.ContainsKey(pair.Key) || !Same(host.Version(instance).ModLoaderVersions[pair.Key], pair.Value));
         bool runtimeChanged = minecraftChanged || loaderChanged;
-        string? Refusal() => PackGuard.ReadPolicy()?.UpdateRefusal(online, minecraftChanged, loaderChanged,
-            plan.Changes.Concat(plan.PreviewChanges).Where(change => change.ApplyAuthor || change.DisableAfterUpdate).SelectMany(change =>
-                new[] { change.Relative, change.LocalRelative, change.Incoming?.Relative, change.DisabledDestination }));
+        string? Refusal() {
+            var policy = PackGuard.ReadPolicy();
+            if (policy is null) return null;
+            // Inspect the current choices on every check. Rebuilding the install manifest below
+            // preserves local launch preferences and is not a replacement of the settings file.
+            var paths = plan.Changes.Concat(plan.PreviewChanges)
+                .Where(change => change.ApplyAuthor || change.DisableAfterUpdate)
+                .SelectMany(change => new[] { change.Relative, change.LocalRelative, change.Incoming?.Relative, change.DisabledDestination })
+                .ToArray();
+            return policy.UpdateRefusal(online, minecraftChanged, loaderChanged, paths,
+                runtimeSettings: paths.Any(ModpackPolicy.ReplacesLaunchSettings));
+        }
         Dictionary<string, string?> runtimeBefore = new(StringComparer.OrdinalIgnoreCase);
         foreach (string relative in new[] { host.Name(instance) + ".json", host.Name(instance) + ".jar", "PCL/config.json" })
             runtimeBefore[relative] = PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>.Digest(update.Target(host.VersionFolder(instance), relative), token: token);

@@ -77,7 +77,7 @@ public sealed class InstanceSelectionPageController<TInstance, TState, TCard, TN
                 else {
                     view.EmptyTitle.Text = "无可用版本"; view.EmptyContent.Text = "未找到任何版本的游戏，请先下载任意版本的游戏。\r\n若有已存在的游戏，请在左边的列表中选择添加文件夹，选择 .minecraft 文件夹将其导入。";
                     if (host.ModpackEnabled()) view.EmptyContent.Text = "当前整合包目录中没有可用的游戏版本。请确认整合包已完整解压，或重新运行附带安装文件的启动器完成安装。";
-                    view.Download.Visibility = (PackGuard.ReadPolicy()?.Locked(PackFeature.Download) ?? host.ModpackEnabled()) || (host.HiddenDownload() && !host.HiddenForceShow()) ? Visibility.Collapsed : Visibility.Visible;
+                    view.Download.Visibility = (PackGuard.ReadPolicy()?.Locked(PackFeature.Create) ?? host.ModpackEnabled()) || (host.HiddenDownload() && !host.HiddenForceShow()) ? Visibility.Collapsed : Visibility.Visible;
                 }
             } else { view.Back.Visibility = Visibility.Visible; view.Empty.Visibility = Visibility.Collapsed; }
 

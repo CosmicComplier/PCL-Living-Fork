@@ -36,6 +36,12 @@ internal static class ModpackPolicyChecks {
         foreach (string name in ModpackPolicy.Rules.Select(r => r.Group).Distinct()) {
             Click(surface, name);
             Native.Check(Equals(picker.SelectedItem, name), "Group not selected: " + name);
+            foreach (var rule in ModpackPolicy.Rules) {
+                bool shown = true;
+                for (FrameworkElement? element = fields[rule.Title]; element is not null; element = element.Parent as FrameworkElement)
+                    shown &= element.Visibility == Visibility.Visible;
+                Native.Check(shown == (rule.Group == name), "Incorrect visible group for " + rule.Title);
+            }
         }
         Click(surface, "整包更新");
         Layout("updates", 485);
@@ -87,12 +93,47 @@ internal static class ModpackPolicyChecks {
         }
     }
 
+    private sealed class SelectedBackup : IResourcePageBackupGroup<object> {
+        public FrameworkElement Element { get; } = new System.Windows.Controls.Border();
+        public string FolderName => "world";
+        public IEnumerable<string> SelectedIds => ["fixture-backup"];
+        public void ClearSelection(bool animate) { }
+        public void Bind(object owner, string name, List<Newtonsoft.Json.Linq.JObject> points) { }
+        public void PrefixTitle(string name) { }
+    }
+
+    private static void CheckBackupDeletion(ModpackPolicy policy) {
+        static ResourcePageButton Control() => new(new Button(), () => "", _ => { });
+        var view = new ResourcePageView<object, InstanceResourceEntryData, object> {
+            Root = new System.Windows.Controls.Border(), BtnBackupAll = Control(), BtnBackupRestore = Control(),
+            BtnDelete = Control(), BtnUpdate = Control(), BtnExport = Control(), LabSelect = new(),
+            RefreshSelectionBar = (count, _, _) => count
+        };
+        int started = 0;
+        var controller = new ResourcePageController<object, InstanceResourceEntryData, object>(0, view,
+            new() { BackupBusy = () => false, Hint = (_, _) => { }, StartBackup = (_, _, _) => started++ }, null!) {
+            Owner = new object()
+        };
+        var groups = (Dictionary<string, IResourcePageBackupGroup<object>>)Native.Get(controller, "BackupGroups")!;
+        groups["world"] = new SelectedBackup();
+        policy[PackFeature.Maps] = PackAccess.ReadOnly;
+        Native.Call(controller.GetType(), "RefreshBackupActions", controller);
+        controller.DeleteSelected();
+        Native.Check(!view.BtnDelete.IsEnabled && !view.BtnBackupRestore.IsEnabled && started == 0,
+            "Read-only backup deletion reached the operation host");
+        policy[PackFeature.Maps] = PackAccess.Allow;
+        Native.Call(controller.GetType(), "RefreshBackupActions", controller);
+        controller.DeleteSelected();
+        Native.Check(view.BtnDelete.IsEnabled && started == 1, "Allowed backup deletion remained unavailable");
+    }
+
     internal static void Run(FixtureEnvironment fixture) {
         var provider = PackGuard.ReadPolicy;
+        var mode = PackGuard.ModeEnabled;
         try {
             CheckPanels(false);
             CheckPanels(true);
-        } finally { PackGuard.ReadPolicy = provider; }
+        } finally { PackGuard.ReadPolicy = provider; PackGuard.ModeEnabled = mode; }
         var policy = new ModpackPolicy();
         Native.Check(ModpackPolicy.Rules.Select(r => r.Group).Distinct().Count() == 9, "Missing policy group");
         Native.Check(ModpackPolicy.Rules.Select(r => r.Feature).Order().SequenceEqual(Enum.GetValues<PackFeature>()), "Policy catalog mismatch");
@@ -116,6 +157,12 @@ internal static class ModpackPolicyChecks {
         Native.Check(Reason(true, @"Mods\a.jar") is not null && Reason(true, ".minecraft/mods/b.jar") is not null, "Mod protection skipped");
         Native.Check(policy.UpdateRefusal(true, true, false, []) is not null &&
                      policy.UpdateRefusal(true, false, true, []) is not null, "Runtime changes not checked");
+        policy[PackFeature.Java] = policy[PackFeature.Jvm] = policy[PackFeature.Theme] = PackAccess.ReadOnly;
+        string[] launchFiles = [@"PCL\config.json", ".minecraft/pcl/Setup.ini"];
+        Native.Check(launchFiles.All(ModpackPolicy.ReplacesLaunchSettings) &&
+            !ModpackPolicy.ReplacesLaunchSettings("config/example.json") &&
+            policy.UpdateRefusal(true, false, false, launchFiles, launchFiles.Any(ModpackPolicy.ReplacesLaunchSettings)) is not null,
+            "Settings-only changes escaped protection");
         policy.UpdateProtected = true;
         Native.Check(Reason(true, "mods/a.jar") is null && Reason(false, "mods/a.jar") is not null &&
                      policy.Locked(PackFeature.Mods), "Update permission escaped its scope");
@@ -128,11 +175,12 @@ internal static class ModpackPolicyChecks {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, policy.Serialize());
         bool marker = true, enabled = true;
+        int answer = 1;
         var host = new ModpackModeHost<object, string, object> {
             Routes = new ModpackModeRoutes { Download = 2, Other = 3, Link = 4, Favorites = 5, InstanceExport = 8, InstanceOverall = 9 },
             Setting = key => key == Modern.ExportMarkerKey ? marker : enabled,
             SetSetting = (_, value) => enabled = value, BaseFolder = () => root,
-            MainWindow = () => null, Message = _ => 1,
+            MainWindow = () => null, Message = _ => answer,
             RunInUi = _ => { }, Instance = () => new ModpackModeInstanceView()
         };
         var controller = new Modern(host);
@@ -150,8 +198,23 @@ internal static class ModpackPolicyChecks {
         Toggle(false);
         Native.Check(check && enabled && controller.Enabled, "Cancel changed mode");
         var previous = PackGuard.ReadPolicy;
+        var previousMode = PackGuard.ModeEnabled;
         try {
             PackGuard.ReadPolicy = () => controller.Policy;
+            PackGuard.ModeEnabled = () => controller.Enabled;
+            CheckBackupDeletion(controller.Policy!);
+            controller.Policy![PackFeature.Download] = PackAccess.Hidden;
+            controller.Policy[PackFeature.Create] = PackAccess.Allow;
+            Native.Check(controller.BlocksPage(2) && !controller.BlocksRoute(2, 0) &&
+                controller.BlocksRoute(2, 2) && !controller.BlocksRoute(2, 5) && controller.BlocksRoute(2, 99),
+                "Download tab visibility must not override individual install permissions");
+            foreach (string prefix in new[] { "Launch", "Version" }) {
+                foreach (var (key, feature) in new[] { ("ArgumentRamType", PackFeature.Memory), ("RamType", PackFeature.Memory),
+                    ("AdvanceGC", PackFeature.Jvm), ("AdvanceDisableJLW", PackFeature.Java) })
+                    Native.Check(ModpackPolicy.Setting(prefix + key) == feature && PackGuard.ProtectsSetting(prefix + key),
+                        "Missing setting mapping: " + prefix + key);
+            }
+            Native.Check(PackGuard.ProtectsSetting("UiShellStyle"), "Theme did not protect the shell");
             var editor = new System.Windows.Controls.TextBox();
             PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
             Native.Check(!editor.IsEnabled && PackGuard.ProtectsSetting("LaunchRamType") && !PackGuard.ProtectsSetting("LoginType"), "Settings mapping");
@@ -160,6 +223,11 @@ internal static class ModpackPolicyChecks {
             PackPolicyPanel.ApplySetting(editor, "VersionRamCustom");
             Native.Check(!check && enabled && !controller.Enabled && !classic.Enabled && new Modern(new() { Setting = host.Setting }).Enabled && editor.IsEnabled,
                 "Temporary unlock was persisted");
+            answer = 2;
+            Toggle(true);
+            Native.Check(!check && !controller.Enabled && !classic.Enabled && enabled && host.Session.TemporarilyUnlocked,
+                "Canceling re-enable changed temporary unlock");
+            answer = 1;
             Toggle(true);
             Native.Check(check && controller.Enabled && classic.Enabled, "Cannot restore temporary unlock");
             controller.ConfirmUnlock(true);
@@ -168,11 +236,22 @@ internal static class ModpackPolicyChecks {
             Toggle(true);
             Native.Check(enabled && controller.Enabled && classic.Enabled, "Cannot restore remembered unlock");
             marker = false;
-            Native.Check(controller.Policy is null && !controller.BlocksPage(3), "Ordinary launcher affected");
+            Native.Check(controller.Policy is null && !controller.BlocksPage(3) && !PackGuard.Locked(PackFeature.Minecraft), "Ordinary launcher affected");
             marker = true;
             host.BaseFolder = () => Path.Combine(root, "legacy");
-            Native.Check(controller.Policy is null && controller.BlocksPage(2) && controller.CanChangeMinecraft("1", "1"),
+            Native.Check(controller.Policy is null && controller.BlocksRoute(2, 0) && controller.CanChangeMinecraft("1", "1") &&
+                PackGuard.Locked(PackFeature.Loader) && PackGuard.Locked(PackFeature.Minecraft) && !PackGuard.Locked(PackFeature.Memory),
                 "Legacy fallback changed");
-        } finally { PackGuard.ReadPolicy = previous; }
+            string broken = Path.Combine(root, "broken");
+            Directory.CreateDirectory(Path.Combine(broken, "PCL"));
+            File.WriteAllText(ModpackPolicy.PathIn(broken), "{invalid");
+            host.BaseFolder = () => broken;
+            Native.Check(controller.Policy is null && PackGuard.Locked(PackFeature.Loader) &&
+                PackGuard.Locked(PackFeature.Minecraft) && PackGuard.Locked(PackFeature.Create),
+                "Malformed policy lost the legacy restrictions");
+            controller.ConfirmUnlock(false);
+            Native.Check(!PackGuard.Locked(PackFeature.Loader) && !PackGuard.Locked(PackFeature.Minecraft),
+                "Fallback restrictions survived explicit unlock");
+        } finally { PackGuard.ReadPolicy = previous; PackGuard.ModeEnabled = previousMode; }
     }
 }

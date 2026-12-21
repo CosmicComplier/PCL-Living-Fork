@@ -286,6 +286,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             AutomationProperties.SetName(tile, title);
             int value = id;
             // The page lives in the workbench, so the workbench is the style in use.
+            _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(tile, "UiShellStyle"));
             tile.Click += (_, _) => { if (_active && value != 1) LauncherShellSession.RequestSwitch(value); };
             // This view only exists in the modern shell. DynamicResource already tracks theme changes.
             bool current = value == 1;

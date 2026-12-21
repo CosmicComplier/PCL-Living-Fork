@@ -107,7 +107,6 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
         try {
             string? path = host.SelectConfig("选择配置文件", host.ReadConfigPath());
             if (string.IsNullOrEmpty(path)) return;
-            host.WriteConfigPath(path!);
             string[] segments = FileUtils.ReadAsString(path!).Split(Separator, false);
             Dictionary<string, string> ini = new();
             foreach (string raw in segments[0].SplitLines(true)) {
@@ -118,14 +117,24 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
             }
             string? Get(string name, string? fallback) => ini.TryGetValue(name, out string? result) ? result : fallback;
             bool Bool(string name, bool fallback) => Conversions.ToBoolean(Get(name, fallback.ToString()));
+            // Parse the complete preset before touching the live editor or its file list.
+            if (segments.Length < 2) throw new FormatException("导出配置缺少文件列表。");
+            var policy = Get("ModpackPolicy", null) is { } json ? ModpackPolicy.Parse(json) : new ModpackPolicy();
+            bool java = Bool("IncludeJava", true), launcher = Bool("IncludeLauncher", true);
+            bool custom = Bool("IncludeLauncherCustom", true), mode = Bool("LivingModpackMode", true);
+            bool isolation = Bool("VersionIsolation", true), includeAssets = Bool("DontCheckHostedAssets", false);
+            bool upload = Bool("ModrinthUploadMode", false);
+            var rules = segments[1].SplitLines(true).ToList();
+            var extra = segments.Length > 2 ? segments[2].SplitLines(true).ToList() : null;
+
+            host.WriteConfigPath(path!);
             view.Name.Text = Get("Name", ""); view.Version.Text = Get("Version", "");
-            SetPolicy(Get("ModpackPolicy", null) is { } json ? ModpackPolicy.Parse(json) : new());
-            view.SetChecked(view.Java, Bool("IncludeJava", true)); view.SetChecked(view.Launcher, Bool("IncludeLauncher", true)); view.SetChecked(view.Custom, Bool("IncludeLauncherCustom", true));
-            view.SetChecked(view.ModpackMode, Bool("LivingModpackMode", true)); view.SetChecked(view.Isolation, Bool("VersionIsolation", true));
-            view.SetChecked(view.IncludeAssets, Bool("DontCheckHostedAssets", false));
-            if (!view.Checked(view.IncludeAssets)) view.SetChecked(view.Modrinth, Bool("ModrinthUploadMode", false));
-            state.SetPackPath(Get("PackPath", null)); RulesOverrides = segments[1].SplitLines(true).ToList();
-            state.SetExtra(segments.Length > 2 ? segments[2].SplitLines(true).ToList() : null);
+            view.SetChecked(view.Java, java); view.SetChecked(view.Launcher, launcher);
+            view.SetChecked(view.Custom, custom); view.SetChecked(view.ModpackMode, mode);
+            view.SetChecked(view.Isolation, isolation); view.SetChecked(view.IncludeAssets, includeAssets);
+            view.SetChecked(view.Modrinth, !includeAssets && upload);
+            state.SetPackPath(Get("PackPath", null)); RulesOverrides = rules; state.SetExtra(extra);
+            SetPolicy(policy);
             host.HintGreen("已读取配置文件：" + path);
         } catch (Exception ex) { host.ErrorAlert(ex, "读取配置失败"); }
     }

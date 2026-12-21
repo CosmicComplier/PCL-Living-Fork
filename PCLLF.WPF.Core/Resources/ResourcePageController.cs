@@ -156,7 +156,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         View.BtnDownload.ToolTip = schematic ? (needsLoader ? "当前版本尚未安装 Mod 加载器，点击前往此版本的修改页面。" : "前往 Mod 下载页面搜索 Litematica（投影），使用当前游戏版本及加载器筛选。") : null;
         if (View.ToolbarWrapsContent && View.BtnDownload.ToolTip is null) View.BtnDownload.ToolTip = View.BtnDownload.Text;
         View.BtnHintDownload.ToolTip = View.BtnDownload.ToolTip;
-        View.BtnDownload.Visibility = needsLoader || ((Host.UpdatesSupported(Kind) || schematic) && !HideDownload) ? Visibility.Visible : Visibility.Collapsed;
+        View.BtnDownload.Visibility = !ReadOnlyResource && (needsLoader || ((Host.UpdatesSupported(Kind) || schematic) && !HideDownload)) ? Visibility.Visible : Visibility.Collapsed;
         if (!View.ToolbarWrapsContent) View.PanManageButtons.ColumnDefinitions[2].SharedSizeGroup = View.BtnDownload.Visibility == Visibility.Visible ? "Button" : null;
         View.BtnUpdate.Visibility = Host.UpdatesSupported(Kind) ? Visibility.Visible : Visibility.Collapsed;
         View.BtnHintDownload.Visibility = View.BtnDownload.Visibility;
@@ -376,7 +376,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     }
     private void SetStatus(string? text) { View.LabOperation.Text = text; View.LabOperation.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible; UpdateButtons(); }
     public void DownloadNew() {
-        if (Busy || Owner is null) return;
+        if (Busy || Owner is null || ReadOnlyResource) return;
         if (NeedsSchematicLoader) { Host.Navigate(0, Owner, ""); return; }
         if (HideDownload || (!Host.UpdatesSupported(Kind) && Kind != 4)) return;
         Host.Navigate(Kind == 4 ? 1 : Kind == 2 ? 2 : 3, Owner, Kind == 4 ? "Litematica" : View.GetSearch());
@@ -391,7 +391,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         RunOperation("更新资源", token => Host.InstallOnline(root, infos, Kind, version, token));
     }
     private bool ReadOnlyResource => ModpackPolicy.Resource(Kind) is { } feature && PackGuard.Locked(feature);
-    private bool HideDownload => ReadOnlyResource || (PackGuard.ReadPolicy()?.Locked(PackFeature.Download) ?? Host.ModpackEnabled());
+    private bool HideDownload => ReadOnlyResource || (PackGuard.ReadPolicy() is null && Host.ModpackEnabled());
     private bool CanChange(bool exporting = false) {
         if (!exporting && ReadOnlyResource) {
             Host.Hint(PackGuard.Reason(ModpackPolicy.Resource(Kind)!.Value), false);
@@ -459,7 +459,12 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         string? name = Host.Input("重命名资源", (Kind == 0 ? "只修改存档文件夹名称，不修改游戏内的世界名称。" : "请输入新的文件或文件夹名称。") + (Host.ModpackEnabled() ? NewLine + "更改整合包资源可能影响运行，请确认后继续。" : ""), entry.Name!, null, true);
         if (string.IsNullOrWhiteSpace(name) || name == entry.Name) return; RunOperation("重命名资源", token => Transactions.Rename(root, entry, name!));
     }
-    public void DeleteSelected() { var ids = SelectedBackupIds(); if (ids.Count > 0) { Host.StartBackup(Owner!, ids, null); return; } DeleteResources(Selection()); }
+    public void DeleteSelected() {
+        var ids = SelectedBackupIds();
+        if (ids.Count == 0) { DeleteResources(Selection()); return; }
+        if (ReadOnlyResource) { Host.Hint(PackGuard.Reason(PackFeature.Maps), false); return; }
+        Host.StartBackup(Owner!, ids, null);
+    }
     private void DeleteResources(IEnumerable<TEntry> resources) {
         if (!CanChange()) return;
         var items = resources.ToList(); string root = CurrentRoot!; if (items.Count == 0) return;

@@ -39,17 +39,44 @@ internal static partial class ModpackModeChecks {
         host.Version = _ => new McVersion("26.2", true);
         Native.Call(type, "RefreshOptions", controller);
         var policy = Native.Property(type, "Policy");
+        System.Windows.Controls.ComboBox ModRule() {
+            var editor = (FrameworkElement)slot.Content;
+            return Fields(editor).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) ==
+                ModpackPolicy.Rules.Single(rule => rule.Feature == PackFeature.Mods).Title);
+            static IEnumerable<System.Windows.Controls.ComboBox> Fields(DependencyObject parent) {
+                foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>()) {
+                    if (child is System.Windows.Controls.ComboBox combo) yield return combo;
+                    foreach (var other in Fields(child)) yield return other;
+                }
+            }
+        }
+        ModRule().SelectedItem = "只读";
         var original = (ModpackPolicy)policy.GetValue(controller)!;
-        original[PackFeature.Mods] = PackAccess.ReadOnly;
+        Native.Check(original[PackFeature.Mods] == PackAccess.ReadOnly, "Inline editor did not update export policy");
         Native.Property(type, "RulesOverrides").SetValue(controller, new List<string> { "config/*" });
         Native.Call(type, "ExportConfig", controller);
-        original[PackFeature.Mods] = PackAccess.Allow;
+        ModRule().SelectedItem = "允许";
+        object? draft = slot.Content;
+        string saved = File.ReadAllText(path);
+        var errors = host.ErrorAlert;
+        int failures = 0;
+        host.ErrorAlert = (_, _) => failures++;
+        var name = Part<System.Windows.Controls.TextBox>(export, "TextExportName");
+        name.Text = "unsaved";
+        File.WriteAllText(path, saved.Replace("VersionIsolation:True", "VersionIsolation:invalid")
+            .Replace("VersionIsolation:False", "VersionIsolation:invalid"));
+        Native.Call(type, "ImportConfig", controller);
+        Native.Check(failures == 1 && name.Text == "unsaved" && ReferenceEquals(draft, slot.Content) &&
+            ((ModpackPolicy)policy.GetValue(controller)!)[PackFeature.Mods] == PackAccess.Allow,
+            "Failed preset import replaced the existing draft");
+        host.ErrorAlert = errors;
+        File.WriteAllText(path, saved);
         Native.Call(type, "ImportConfig", controller);
         Native.Check(((ModpackPolicy)policy.GetValue(controller)!)[PackFeature.Mods] == PackAccess.ReadOnly &&
             slot.Content is null && Part<StackPanel>(export, "PanOptions").Visibility == Visibility.Collapsed,
             "Preset did not restore policy and file list together");
         button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Native.Check(slot.Content is FrameworkElement && Part<FrameworkElement>(export, "CardPackLauncher").Visibility == Visibility.Visible,
+        Native.Check(slot.Content is FrameworkElement && Equals(ModRule().SelectedItem, "只读") && Part<FrameworkElement>(export, "CardPackLauncher").Visibility == Visibility.Visible,
             "Editor unavailable with imported rules");
         if (Environment.GetEnvironmentVariable("PCLLF_MODPACK_PREVIEW") is { Length: > 0 } dir) {
             var card = Part<FrameworkElement>(export, "CardPackLauncher");

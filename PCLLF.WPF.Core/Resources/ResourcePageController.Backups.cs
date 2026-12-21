@@ -213,7 +213,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         View.BtnExport.Visibility = isBackup ? Visibility.Collapsed : Visibility.Visible;
         if (isBackup) {
             View.BtnUpdate.Visibility = Visibility.Collapsed;
-            View.BtnDelete.IsEnabled = !Busy && !Host.BackupBusy();
+            View.BtnDelete.IsEnabled = !ReadOnlyResource && !Busy && !Host.BackupBusy();
         }
         int count = isBackup ? ids.Count : SelectedPaths.Count;
         View.LabSelect.Text = isBackup ? "已选择 " + count + " 份存档备份" : "已选择 " + count + " 个资源";

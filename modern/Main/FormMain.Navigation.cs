@@ -14,7 +14,7 @@ public partial class FormMain
 
     public void PageChange(PageStackData target, PageSubType subPage = PageSubType.Default)
     {
-        if (ModModpackMode.BlocksPage(target.Page)) {
+        if (ModModpackMode.BlocksRoute(target.Page, (int)subPage)) {
             ModMain.Hint("整合包模式已隐藏此功能，可在 设置 → 启动器 中关闭整合包模式。");
             return;
         }
@@ -24,7 +24,7 @@ public partial class FormMain
     public void PageBack()
     {
         if (glassShell?.CloseSchematicPreview() == true) return;
-        if (PageStack.FirstOrDefault() is { } previous && !ModModpackMode.BlocksPage(previous.Page))
+        if (PageStack.FirstOrDefault() is { } previous && !ModModpackMode.BlocksRoute(previous.Page, (int)SelectedSubPage(previous.Page)))
             Navigate(previous, SelectedSubPage(previous.Page));
         else Navigate(PageType.Launch, PageSubType.Default);
     }

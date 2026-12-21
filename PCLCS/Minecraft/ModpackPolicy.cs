@@ -95,7 +95,7 @@ public sealed class ModpackPolicy {
         if (key!.StartsWith("GlassUi", StringComparison.Ordinal)) key = key.Substring(5);
         if (key.StartsWith("UiBackground", StringComparison.Ordinal) || key == "UiGlassWallpaperPath") return PackFeature.Background;
         if (key.StartsWith("UiCustom", StringComparison.Ordinal) || key == "LaunchRecentWorlds") return PackFeature.Home;
-        if (key is "UiLauncherTheme" or "UiLauncherColorMode" or "UiLauncherHue" or "UiLauncherSat" or "UiLauncherDelta" or "UiLauncherLight" ||
+        if (key is "UiShellStyle" or "UiLauncherTheme" or "UiLauncherColorMode" or "UiLauncherHue" or "UiLauncherSat" or "UiLauncherDelta" or "UiLauncherLight" ||
             key.StartsWith("UiGlassSidebar", StringComparison.Ordinal)) return PackFeature.Theme;
         if (key.StartsWith("UiLogo", StringComparison.Ordinal) || key.StartsWith("UiMusic", StringComparison.Ordinal) ||
             key is "UiPanelOpacity" or "UiSkipWindowAnimations" or "UiLauncherTransparent" or "UiPreviewForceCpu" or "UiGlassPerformanceMode" ||
@@ -105,18 +105,26 @@ public sealed class ModpackPolicy {
         else if (key.StartsWith("Launch", StringComparison.Ordinal)) key = key.Substring(6);
         else return null;
         if (key.StartsWith("ArgumentJava", StringComparison.Ordinal) || key.StartsWith("Java", StringComparison.Ordinal)) return PackFeature.Java;
-        if (key.StartsWith("Ram", StringComparison.Ordinal) || key == "ArgumentRam") return PackFeature.Memory;
-        if (key == "AdvanceJvm") return PackFeature.Jvm;
+        if (key.StartsWith("Ram", StringComparison.Ordinal) || key is "ArgumentRam" or "ArgumentRamType") return PackFeature.Memory;
+        if (key == "AdvanceDisableJLW") return PackFeature.Java;
+        if (key is "AdvanceJvm" or "AdvanceGC") return PackFeature.Jvm;
         if (key is "AdvanceGame" or "AdvanceRun" or "AdvanceRunWait") return PackFeature.Arguments;
         return null;
     }
 
+    private static string RelativePath(string relative) {
+        var path = relative.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
+        if (path.StartsWith(".minecraft/", StringComparison.Ordinal)) return path.Substring(11);
+        if (path.StartsWith("minecraft/", StringComparison.Ordinal)) return path.Substring(10);
+        return path;
+    }
+
+    public static bool ReplacesLaunchSettings(string? relative) => relative is not null &&
+        RelativePath(relative) is "pcl/config.json" or "pcl/setup.ini";
+
     private static PackFeature? FileFeature(string? relative) {
         if (string.IsNullOrWhiteSpace(relative)) return null;
-        var path = relative!.Replace('\\', '/').TrimStart('/').ToLowerInvariant();
-        if (path.StartsWith(".minecraft/", StringComparison.Ordinal)) path = path.Substring(11);
-        if (path.StartsWith("minecraft/", StringComparison.Ordinal)) path = path.Substring(10);
-        return path.Split('/')[0] switch {
+        return RelativePath(relative!).Split('/')[0] switch {
             "mods" => PackFeature.Mods, "resourcepacks" => PackFeature.ResourcePacks,
             "shaderpacks" => PackFeature.Shaders, "saves" => PackFeature.Maps,
             "schematics" => PackFeature.Schematics, _ => null
@@ -169,7 +177,11 @@ public static class PackGuard {
     public static PackSession Session { get; } = new();
     public static Func<ModpackPolicy?> ReadPolicy { get; set; } = () => null;
     public static bool ProtectsSetting(string? key) => ModpackPolicy.Setting(key) is { } feature && Locked(feature);
-    public static bool Locked(PackFeature feature) => ReadPolicy()?.Locked(feature) == true;
+    public static Func<bool> ModeEnabled { get; set; } = () => false;
+    public static bool Locked(PackFeature feature) => ReadPolicy()?.Locked(feature) ??
+        (ModeEnabled() && feature is PackFeature.Download or PackFeature.Other or PackFeature.Link or
+            PackFeature.Favorites or PackFeature.Personalization or PackFeature.Create or PackFeature.Import or
+            PackFeature.Delete or PackFeature.Minecraft or PackFeature.Loader);
     public static string Reason(PackFeature feature) =>
         "整合包作者已限制「" + ModpackPolicy.Rules.First(x => x.Feature == feature).Title + "」。请先在 设置 → 启动器 解除限制。";
 }
