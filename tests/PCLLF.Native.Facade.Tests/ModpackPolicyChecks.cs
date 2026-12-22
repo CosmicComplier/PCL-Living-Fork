@@ -25,9 +25,24 @@ internal static class ModpackPolicyChecks {
         var source = new ModpackPolicy();
         var current = source;
         int windowCount = System.Windows.Application.Current.Windows.Count;
-        void ShowEditor() => surface.Child = PackPolicyPanel.Editor(current, value => current = value, () => surface.Child = null);
+        void Close() => surface.Child = null;
+        void Changed(ModpackPolicy value) => current = value;
+        void ShowEditor() => surface.Child = classic
+            ? classic::PCL.WorkbenchPackPolicyPanel.Shared.Editor(current, Changed, Close)
+            : PCL.WorkbenchPackPolicyPanel.Shared.Editor(current, Changed, Close);
+        void ShowRestrictions(Action<bool>? confirm, Action? personalize = null) => surface.Child = classic
+            ? classic::PCL.WorkbenchPackPolicyPanel.Shared.Restrictions(source, Close, confirm, personalize)
+            : PCL.WorkbenchPackPolicyPanel.Shared.Restrictions(source, Close, confirm, personalize);
         ShowEditor();
         Layout("editor", 708);
+        if (classic) {
+            Native.Check(Descendants<classic::PCL.MyButton>(surface).Any(b => b.Text == "完成") &&
+                Descendants<classic::PCL.MyCard>(surface).Any(), "Classic policy editor lost its native controls");
+        } else {
+            Native.Check(Descendants<PCL.GlassSettingRow>(surface).Count() == ModpackPolicy.Rules.Count &&
+                Descendants<Button>(surface).Single(b => Equals(b.Content, "完成")).Style == PCL.GlassDialogControls.Style("GlassPrimaryCommand"),
+                "Modern policy editor lost its shared settings rows or command style");
+        }
         var fields = Descendants<ComboBox>(surface).ToDictionary(System.Windows.Automation.AutomationProperties.GetName);
         Native.Check(fields.Count == ModpackPolicy.Rules.Count + 1, "Missing inline options");
         var picker = fields["规则分类"];
@@ -61,7 +76,10 @@ internal static class ModpackPolicyChecks {
         Native.Check(surface.Child is null && current.UpdateProtected, "Cancel lost the initial options");
         foreach (bool? expected in new bool?[] { null, false, true }) {
             bool? result = null;
-            surface.Child = PackPolicyPanel.Restrictions(source, () => surface.Child = null, value => result = value);
+            ShowRestrictions(value => result = value);
+            Native.Check(classic ? Descendants<classic::PCL.MyHint>(surface).Any() :
+                Descendants<Button>(surface).Single(b => Equals(b.Content, "我已了解风险，解除限制")).Style ==
+                    PCL.GlassDialogControls.Style("GlassCautionCommand"), "Missing workbench-specific unlock warning");
             Layout("unlock", 608);
             var remember = Descendants<CheckBox>(surface).Single();
             Native.Check(remember.IsChecked == false, "Remember must be opt-in");
@@ -70,7 +88,7 @@ internal static class ModpackPolicyChecks {
             Native.Check(expected == result && surface.Child is null, "Unlock choice changed");
         }
         bool opened = false;
-        surface.Child = PackPolicyPanel.Restrictions(source, () => surface.Child = null, null, () => opened = true);
+        ShowRestrictions(null, () => opened = true);
         Layout("restrictions", 608);
         Click(surface, "打开可用的个性化设置");
         Native.Check(opened, "Allowed personalization has no direct route");
@@ -88,8 +106,12 @@ internal static class ModpackPolicyChecks {
                 VisualAssetChecks.Render(surface, Path.Combine(dir, shell + "-" + name + ".png"), width, (int)Math.Ceiling(surface.ActualHeight));
         }
 
-        static void Click(FrameworkElement dialog, string caption) =>
-            Descendants<Button>(dialog).Single(x => Equals(x.Content, caption) || System.Windows.Automation.AutomationProperties.GetName(x) == caption).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static void Click(FrameworkElement dialog, string caption) {
+            if (Descendants<classic::PCL.MyButton>(dialog).SingleOrDefault(b => b.Text == caption) is { } button)
+                button.PerformClick();
+            else Descendants<Button>(dialog).Single(x => Equals(x.Content, caption) ||
+                System.Windows.Automation.AutomationProperties.GetName(x) == caption).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
         static IEnumerable<T> Descendants<T>(DependencyObject root) {
             foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>()) {
                 if (child is T match) yield return match;

@@ -9,6 +9,7 @@ using MeloongCore;
 namespace PCLCS;
 
 public sealed class ModpackExportPageView<TCheck> where TCheck : FrameworkElement {
+    public PackPolicyPanel PolicyPanel = null!;
     public ContentControl PolicySlot = null!;
     public Action<string> PolicySummary = _ => { };
     public TextBox Name = null!, Version = null!;

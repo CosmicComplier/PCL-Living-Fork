@@ -135,6 +135,7 @@ namespace PCL
                 Java = CheckOptionsJava,
                 Launcher = CheckOptionsPcl,
                 PolicySummary = text => LabPackPolicy.Text = text,
+                PolicyPanel = WorkbenchPackPolicyPanel.Shared,
                 PolicySlot = PackPolicySlot,
                 Custom = CheckOptionsPclCustom,
                 ModpackMode = CheckOptionsModpackMode,
@@ -191,7 +192,7 @@ namespace PCL
             }
             var caption = HintExportConfiguration.Child;
             HintExportConfiguration.Child = null;
-            var dismiss = GlassDialogControls.Button("关闭");
+            var dismiss = GlassControls.Command("关闭", size: GlassControls.Size.Compact);
             var notice = new DockPanel();
             DockPanel.SetDock(dismiss, Dock.Right);
             dismiss.Margin = new Thickness(8, 0, 0, 0);

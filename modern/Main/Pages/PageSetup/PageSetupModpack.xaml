@@ -19,8 +19,8 @@
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button Content="查看当前限制" Style="{DynamicResource GlassPresentationButton}" Click="ViewPackPolicy" />
-                    <Button Content="解除限制" Style="{DynamicResource GlassPresentationAccentButton}" Click="UnlockPack" Margin="8,0,0,0" />
+                    <Button Content="查看当前限制" Style="{DynamicResource GlassCommand}" Click="ViewPackPolicy" />
+                    <Button Content="解除限制" Style="{DynamicResource GlassCautionCommand}" Click="UnlockPack" Margin="8,0,0,0" />
                 </StackPanel>
                 <ContentControl x:Name="PackPolicySlot" HorizontalContentAlignment="Stretch" Focusable="False" />
         </StackPanel>
