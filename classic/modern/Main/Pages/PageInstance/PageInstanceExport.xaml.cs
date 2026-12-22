@@ -114,6 +114,7 @@ namespace PCL
                 Java = CheckOptionsJava,
                 Launcher = CheckOptionsPcl,
                 PolicySummary = text => LabPackPolicy.Text = text,
+                PolicyPanel = WorkbenchPackPolicyPanel.Shared,
                 PolicySlot = PackPolicySlot,
                 Custom = CheckOptionsPclCustom,
                 ModpackMode = CheckOptionsModpackMode,

@@ -81,7 +81,7 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
     public void EditPolicy() {
         if (!view.Checked(view.Launcher) || !view.Checked(view.ModpackMode)) return;
         if (view.PolicySlot.Content is not null) { view.PolicySlot.Content = null; return; }
-        view.PolicySlot.Content = PackPolicyPanel.Editor(Policy, UpdatePolicy, () => view.PolicySlot.Content = null);
+        view.PolicySlot.Content = view.PolicyPanel.Editor(Policy, UpdatePolicy, () => view.PolicySlot.Content = null);
         view.PolicySlot.Dispatcher.InvokeAsync(() => view.PolicySlot.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
     }
     public void ExportConfig() {

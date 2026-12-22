@@ -4,7 +4,15 @@ using System.Windows.Controls;
 
 namespace PCLCS;
 
-public static class PackPolicyPanel {
+// The shells own their controls. Keep the draft, navigation and unlock behaviour shared.
+public abstract class PackPolicyPanel {
+    protected enum CommandTone { Normal, Primary, Caution }
+    protected abstract FrameworkElement ActionButton(string caption, Action click, CommandTone tone = CommandTone.Normal);
+    protected abstract FrameworkElement Warning(string message);
+    protected abstract FrameworkElement Heading(string title);
+    protected abstract Panel AddCard(Panel parent);
+    protected abstract void AddRow(Panel rows, string title, FrameworkElement value);
+
     private static readonly DependencyProperty WasEnabled = DependencyProperty.RegisterAttached(
         "WasEnabled", typeof(bool?), typeof(PackPolicyPanel), new PropertyMetadata(null));
     public static void ApplySetting(FrameworkElement control, string? key) {
@@ -28,7 +36,7 @@ public static class PackPolicyPanel {
         return control;
     }
 
-    private static TextBlock Text(string label, double size = 14, string brush = "Text", bool bold = false) {
+    protected static TextBlock Text(string label, double size = 14, string brush = "Text", bool bold = false) {
         var text = new TextBlock {
             Text = label, TextWrapping = TextWrapping.Wrap, FontSize = size,
             FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
@@ -38,28 +46,10 @@ public static class PackPolicyPanel {
         return text;
     }
 
-    private static Border Card(UIElement child, string fill = "Field") {
-        var card = new Border {
-            Child = child, Padding = new Thickness(16, 10, 16, 10), BorderThickness = new Thickness(1)
-        };
-        card.SetResourceReference(Border.CornerRadiusProperty, "GlassPresentationCardRadius");
-        card.SetResourceReference(Border.BackgroundProperty, "GlassPresentation" + fill);
-        card.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
-        return card;
-    }
-
-    private static Button ActionButton(string caption, Action click, bool primary = false) {
-        var button = Styled(new Button {
-            Content = caption, MinWidth = 82, Padding = new Thickness(14, 5, 14, 5)
-        }, primary ? "AccentButton" : "Button");
-        button.Click += (_, _) => click();
-        return button;
-    }
-
-    private static DockPanel Create(string title, string description, out StackPanel root) {
+    private DockPanel Create(string title, string description, out StackPanel root) {
         root = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
         var header = new DockPanel();
-        header.Children.Add(Text(title, 16, bold: true));
+        header.Children.Add(Heading(title));
         root.Children.Add(header);
         var sub = Text(description, 13, "Secondary");
         sub.Margin = new Thickness(0, 6, 0, 15);
@@ -67,7 +57,7 @@ public static class PackPolicyPanel {
         return header;
     }
 
-    private static void AddAction(DockPanel header, Button button) {
+    private static void AddAction(DockPanel header, FrameworkElement button) {
         button.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(button, Dock.Right);
         header.Children.Insert(0, button);
@@ -101,22 +91,8 @@ public static class PackPolicyPanel {
         return panel;
     }
 
-    private static Border RuleRow(string title, FrameworkElement value, bool first) {
-        int gap = value is ComboBox ? 9 : 6;
-        var row = new DockPanel();
-        DockPanel.SetDock(value, Dock.Right);
-        row.Children.Add(value);
-        var text = Text(title);
-        text.Margin = new Thickness(0, 0, 10, 0);
-        row.Children.Add(text);
-        var border = new Border { Child = row, Padding = new Thickness(0, gap, 0, gap),
-            BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0) };
-        border.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationSeparator");
-        return border;
-    }
-
     // Keep the preset in sync with the expanded editor. Cancel restores the initial snapshot.
-    public static FrameworkElement Editor(ModpackPolicy source, Action<ModpackPolicy> changed, Action close) {
+    public FrameworkElement Editor(ModpackPolicy source, Action<ModpackPolicy> changed, Action close) {
         var header = Create("整合包限制", "修改会立即用于本次导出。要复用这些规则，请在“高级选项”中保存配置。", out var root);
         var picker = Styled(new ComboBox { Visibility = Visibility.Collapsed,
             ItemsSource = ModpackPolicy.Rules.Select(x => x.Group).Distinct().ToList(), SelectedIndex = 0,
@@ -166,23 +142,22 @@ public static class PackPolicyPanel {
             var body = new StackPanel { Margin = new Thickness(0, 2, 5, 0) };
             tabs.Add((tab, marker, body));
             pages.Children.Add(body);
-            var heading = Text(group.Key, 17, bold: true);
+            var heading = Heading(group.Key);
             heading.SetBinding(UIElement.VisibilityProperty,
                 new System.Windows.Data.Binding(nameof(nav.Visibility)) { Source = nav });
             body.Children.Add(heading);
             var help = Text(Descriptions[group.Key], 13, "Secondary");
             help.Margin = new Thickness(0, 6, 0, 14);
             body.Children.Add(help);
-            var rows = new StackPanel();
-            body.Children.Add(Card(rows));
+            var rows = AddCard(body);
             foreach (var rule in group) {
                 var box = Styled(new ComboBox {
-                    Width = 144, ItemsSource = rule.Choices.Select(Label).ToArray(),
+                    ItemsSource = rule.Choices.Select(Label).ToArray(),
                     SelectedIndex = rule.Choices.ToList().IndexOf(source[rule.Feature])
                 }, "ComboBox");
                 System.Windows.Automation.AutomationProperties.SetName(box, rule.Title);
                 choices.Add(rule, box);
-                rows.Children.Add(RuleRow(rule.Title, box, rows.Children.Count == 0));
+                AddRow(rows, rule.Title, box);
                 if (rule.Feature == PackFeature.LocalUpdate) {
                     protect.Margin = new Thickness(0, 15, 0, 6);
                     body.Children.Add(protect);
@@ -223,23 +198,18 @@ public static class PackPolicyPanel {
         }));
         var footer = new DockPanel { Margin = new Thickness(0, 12, 0, 0), LastChildFill = false };
         AddAction(footer, ActionButton("取消", () => { changed(source); close(); }));
-        AddAction(footer, ActionButton("完成", close, primary: true));
+        AddAction(footer, ActionButton("完成", close, CommandTone.Primary));
         root.Children.Add(footer);
         return root;
     }
 
-    public static FrameworkElement Restrictions(ModpackPolicy? policy, Action close, Action<bool>? confirm, Action? openPersonalization = null) {
+    public FrameworkElement Restrictions(ModpackPolicy? policy, Action close, Action<bool>? confirm, Action? openPersonalization = null) {
         bool detailsOnly = confirm is null;
         var header = Create(detailsOnly ? "当前限制" : "解除整合包模式", "这些规则适用于此启动器中的所有实例。", out var body);
         AddAction(header, ActionButton(detailsOnly ? "收起" : "取消", close));
         var remember = Styled(new CheckBox { Content = "记住我的选择，下次启动时保持解锁" }, "CheckBox");
         if (!detailsOnly) {
-            var warning = new StackPanel();
-            warning.Children.Add(Text("建议先备份存档", 15, "WarnText", true));
-            var risk = Text("修改版本、加载器或模组可能导致启动失败或存档异常，影响整合包的游玩体验。");
-            risk.Margin = new Thickness(0, 5, 0, 0);
-            warning.Children.Add(risk);
-            body.Children.Add(Card(warning, "WarnFill"));
+            body.Children.Add(Warning("建议先备份存档。修改版本、加载器或模组可能导致启动失败或存档异常，影响整合包的游玩体验。"));
             remember.Margin = new Thickness(0, 14, 0, 5);
             body.Children.Add(remember);
             body.Children.Add(Text("默认只解锁本次运行。重新开启限制不会撤销已经完成的修改。", 13, "Secondary"));
@@ -249,22 +219,20 @@ public static class PackPolicyPanel {
             legacy.Margin = new Thickness(0, 16, 0, 0);
             body.Children.Add(legacy);
         } else {
-            var rows = new StackPanel();
-            foreach (var group in ModpackPolicy.Rules.Where(r => policy[r.Feature] != PackAccess.Allow)
-                         .GroupBy(r => (r.Group, Access: policy[r.Feature]))) {
-                string names = group.Key.Group == "模组管理" ? "模组管理" : string.Join("、", group.Select(r => r.Title));
-                rows.Children.Add(RuleRow(names, Text(Label(group.Key.Access), 13, "Secondary", true), rows.Children.Count == 0));
-            }
-            if (policy.CanApply) rows.Children.Add(RuleRow("整包更新修改受保护内容",
-                Text(policy.UpdateProtected ? "允许" : "禁止", 13, "Secondary", true), rows.Children.Count == 0));
-            if (rows.Children.Count == 0) rows.Children.Add(Text("未额外限制功能。"));
-            var card = Card(rows);
             if (!detailsOnly) {
-                var heading = Text("将解除的限制", 16, bold: true);
+                var heading = Heading("将解除的限制");
                 heading.Margin = new Thickness(0, 18, 0, 9);
                 body.Children.Add(heading);
             }
-            body.Children.Add(card);
+            var rows = AddCard(body);
+            foreach (var group in ModpackPolicy.Rules.Where(r => policy[r.Feature] != PackAccess.Allow)
+                         .GroupBy(r => (r.Group, Access: policy[r.Feature]))) {
+                string names = group.Key.Group == "模组管理" ? "模组管理" : string.Join("、", group.Select(r => r.Title));
+                AddRow(rows, names, Text(Label(group.Key.Access), 13, "Secondary", true));
+            }
+            if (policy.CanApply) AddRow(rows, "整包更新修改受保护内容",
+                Text(policy.UpdateProtected ? "允许" : "禁止", 13, "Secondary", true));
+            if (rows.Children.Count == 0) rows.Children.Add(Text("未额外限制功能。"));
         }
         if (detailsOnly && openPersonalization is not null && policy is not null &&
             policy[PackFeature.Personalization] == PackAccess.Hidden &&
@@ -277,7 +245,7 @@ public static class PackPolicyPanel {
             var accept = ActionButton("我已了解风险，解除限制", () => {
                 close();
                 confirm(remember.IsChecked == true);
-            }, primary: true);
+            }, CommandTone.Caution);
             accept.HorizontalAlignment = HorizontalAlignment.Right;
             accept.Margin = new Thickness(0, 14, 0, 0);
             body.Children.Add(accept);
